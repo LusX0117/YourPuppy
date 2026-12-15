@@ -98,6 +98,33 @@ describe('收发消息', () => {
     expect(await screen.findByText('今晚一起散步')).toBeTruthy();
   });
 
+  it('可以引用一条消息再回复，输入框和气泡都会显示引用', async () => {
+    const owner = await seedOwner();
+    const puppy = await seedPuppy();
+    await bindPuppy(owner, puppy);
+    const dm = await ensureDmConversation(owner.id, puppy.id);
+    await sendMessage(dm.id, owner.id, '今天想吃什么', []);
+
+    setSession(puppy.id);
+    renderAt('/puppy/chat');
+    fireEvent.click(await screen.findByRole('button', { name: /橘猫/ }));
+
+    expect(await screen.findByText('今天想吃什么')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '引用' }));
+    expect(await screen.findByPlaceholderText('回复 橘猫…')).toBeTruthy();
+    expect(screen.getByText('回复 橘猫')).toBeTruthy();
+
+    const textarea = screen.getByPlaceholderText('回复 橘猫…') as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: '想吃罐头' } });
+    fireEvent.click(screen.getByRole('button', { name: /发送/ }));
+
+    await waitFor(() => {
+      expect(textarea.value).toBe('');
+    });
+    expect(await screen.findByText('想吃罐头', { selector: 'p' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /引用 橘猫：今天想吃什么/ })).toBeTruthy();
+  });
+
   it('可以带图片发送，图片用 data URL 持久化', async () => {
     const owner = await seedOwner();
     const puppy = await seedPuppy();

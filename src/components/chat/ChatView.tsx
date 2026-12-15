@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, Send, ShieldOff, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, ImageIcon, Quote, Send, ShieldOff, Trash2, Users, X } from 'lucide-react';
 import ImagePicker from '@/components/common/ImagePicker';
 import ImageViewer from '@/components/common/ImageViewer';
 import MediaImage from '@/components/common/MediaImage';
@@ -19,7 +19,7 @@ import { unblockUser } from '@/lib/repo/safety';
 import { canModerate } from '@/lib/rules';
 import { formatDateTime } from '@/lib/time';
 import { useNotifications } from '@/contexts/notification-context';
-import type { IConversation, IUser } from '@/lib/types';
+import type { IConversation, IMessage, IUser } from '@/lib/types';
 
 interface ChatViewProps {
   conversation: IConversation;
@@ -31,6 +31,51 @@ interface ChatViewProps {
   blockedMe?: boolean;
   onBack: () => void;
   onBlockChanged?: () => void;
+}
+
+function QuotedMessage({
+  message,
+  mine,
+  onJump,
+}: {
+  message: IMessage;
+  mine: boolean;
+  onJump: (id: string) => void;
+}) {
+  const reply = message.replyTo;
+  if (!reply) return null;
+  const deleted = Boolean(reply.deleted);
+  const label = deleted ? '原消息已删除' : reply.text.trim() || (reply.image ? '[图片]' : '');
+  const thumb = !deleted && reply.image ? reply.thumb : '';
+
+  return (
+    <button
+      type="button"
+      aria-label={`引用 ${reply.senderNickname}：${label}`}
+      onClick={() => onJump(reply.id)}
+      className={
+        mine
+          ? 'mb-1.5 flex w-full items-center gap-2 rounded-lg bg-black/10 px-2 py-1.5 text-left'
+          : 'mb-1.5 flex w-full items-center gap-2 rounded-lg bg-black/[0.035] px-2 py-1.5 text-left'
+      }
+    >
+      {thumb ? (
+        <MediaImage src={thumb} group="chat" alt="" className="h-8 w-8 shrink-0 rounded-md object-cover" />
+      ) : reply.image && !deleted ? (
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-black/5">
+          <ImageIcon className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
+        </span>
+      ) : null}
+      <span className="min-w-0 flex-1">
+        <span className={`block truncate text-[10px] font-medium ${mine ? 'text-white/80' : 'text-muted-foreground'}`}>
+          {reply.senderNickname}
+        </span>
+        <span className={`block truncate text-[11px] ${mine ? 'text-white/85' : 'text-foreground/70'}`}>
+          {label}
+        </span>
+      </span>
+    </button>
+  );
 }
 
 export default function ChatView({
@@ -53,8 +98,35 @@ export default function ChatView({
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [unblocking, setUnblocking] = useState(false);
   const [viewer, setViewer] = useState<{ images: string[]; thumbs?: string[]; index: number } | null>(null);
+  const [replyTo, setReplyTo] = useState<IMessage | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
   const { online } = useNetworkStatus();
   const bottomRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // 键盘弹出时 visualViewport 会变矮；显式跟随它，避免输入框被键盘盖住。
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const update = () => {
+      setViewportHeight(Math.round(viewport?.height ?? window.innerHeight));
+      if (document.activeElement === textareaRef.current) {
+        window.requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ block: 'end' }));
+      }
+    };
+    update();
+    window.addEventListener('resize', update);
+    viewport?.addEventListener('resize', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      viewport?.removeEventListener('resize', update);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!replyTo) return;
+    textareaRef.current?.focus();
+  }, [replyTo]);
 
   // 进入会话即视为已读；离开后通知系统恢复
   useEffect(() => {
@@ -78,7 +150,7 @@ export default function ChatView({
     if (sending) return;
     setError('');
     setSending(true);
-    const result = await sendMessage(conversation.id, currentUser.id, text, images);
+    const result = await sendMessage(conversation.id, currentUser.id, text, images, replyTo?.id);
     setSending(false);
 
     if (result.ok === false) {
@@ -87,7 +159,25 @@ export default function ChatView({
     }
     setText('');
     setImages([]);
+    setReplyTo(null);
     reload();
+  };
+
+  const startQuote = (message: IMessage) => {
+    if (message.deleted) return;
+    setError('');
+    setReplyTo(message);
+  };
+
+  const jumpToMessage = (messageId: string) => {
+    const target = document.getElementById(`message-${messageId}`);
+    if (!target) {
+      toast.info('原消息不在当前会话里');
+      return;
+    }
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightId(messageId);
+    window.setTimeout(() => setHighlightId((current) => (current === messageId ? null : current)), 1400);
   };
 
   const handleDelete = async (messageId: string) => {
@@ -119,10 +209,13 @@ export default function ChatView({
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex flex-col bg-[#fdf4e8]">
+    <div
+      className="fixed inset-x-0 top-0 z-50 flex min-h-0 flex-col bg-[#fdf4e8]"
+      style={{ height: viewportHeight ? `${viewportHeight}px` : '100dvh' }}
+    >
       <header
         data-glass-host=""
-        className="safe-top glass-bar border-b border-white/60 px-2 pb-1"
+        className="safe-top glass-bar shrink-0 border-b border-white/60 px-2 pb-1"
       >
         <GlassLayer
           material="clear"
@@ -210,7 +303,7 @@ export default function ChatView({
         </div>
       ) : null}
 
-      <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-3">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-3">
         {loading ? (
           <p className="text-sm text-muted-foreground">加载中…</p>
         ) : messages.length === 0 ? (
@@ -231,7 +324,13 @@ export default function ChatView({
               );
 
             return (
-              <div key={message.id} className={mine ? 'flex items-end justify-end gap-1.5' : 'flex items-end justify-start gap-1.5'}>
+              <div
+                key={message.id}
+                id={`message-${message.id}`}
+                className={`scroll-mt-24 rounded-2xl transition-colors duration-500 ${
+                  mine ? 'flex items-end justify-end gap-1.5' : 'flex items-end justify-start gap-1.5'
+                } ${highlightId === message.id ? 'bg-primary/10' : ''}`}
+              >
                 {!mine ? (
                   message.senderAvatar ? (
                     <img
@@ -259,6 +358,9 @@ export default function ChatView({
                         : 'rounded-[18px] rounded-bl-md border border-white/70 bg-white/85 px-3 py-2 text-foreground shadow-[0_6px_16px_-12px_hsl(25_40%_30%/0.5)]'
                     }
                   >
+                    {message.replyTo ? (
+                      <QuotedMessage message={message} mine={mine} onJump={jumpToMessage} />
+                    ) : null}
                     {message.deleted ? (
                       <p className="text-sm italic opacity-70">该消息已删除</p>
                     ) : (
@@ -296,6 +398,15 @@ export default function ChatView({
                     <span className="text-[10px] text-muted-foreground">
                       {formatDateTime(message.createdAt)}
                     </span>
+                    {!message.deleted ? (
+                      <button
+                        type="button"
+                        className="text-[10px] text-muted-foreground underline"
+                        onClick={() => startQuote(message)}
+                      >
+                        引用
+                      </button>
+                    ) : null}
                     {canDelete ? (
                       <button
                         type="button"
@@ -335,7 +446,7 @@ export default function ChatView({
         <form
           onSubmit={handleSend}
           data-glass-host=""
-          className="safe-bottom glass-bar border-t border-white/60 px-2.5 pb-2 pt-2"
+          className="safe-bottom glass-bar shrink-0 border-t border-white/60 px-2.5 pb-2 pt-2"
         >
           <GlassLayer
             material="clear"
@@ -364,11 +475,47 @@ export default function ChatView({
             }}
           />
           <ImagePicker images={images} onChange={setImages} disabled={sending || !online} />
+          {replyTo ? (
+            <div className="mt-1 flex items-center gap-2 rounded-xl bg-white/70 px-2.5 py-1.5">
+              <Quote className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-medium text-muted-foreground">
+                  回复 {replyTo.senderNickname}
+                </p>
+                <p className="truncate text-[11px] text-foreground/75">
+                  {replyTo.text.trim() || (replyTo.images.length > 0 ? '[图片]' : '')}
+                </p>
+              </div>
+              {replyTo.images.length > 0 ? (
+                <MediaImage
+                  src={replyTo.imageThumbs?.[0] ?? replyTo.images[0]}
+                  group="chat"
+                  alt=""
+                  className="h-8 w-8 shrink-0 rounded-md object-cover"
+                />
+              ) : null}
+              <button
+                type="button"
+                aria-label="取消引用"
+                className="tap flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+                onClick={() => setReplyTo(null)}
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
           <div className="mt-1 flex items-end gap-2">
             <Textarea
+              ref={textareaRef}
               value={text}
               onChange={(event) => setText(event.target.value)}
-              placeholder={online ? '说点什么…' : '离线状态只能查看，草稿会保留'}
+              placeholder={
+                replyTo
+                  ? `回复 ${replyTo.senderNickname}…`
+                  : online
+                    ? '说点什么…'
+                    : '离线状态只能查看，草稿会保留'
+              }
               maxLength={2000}
               rows={1}
               readOnly={!online}

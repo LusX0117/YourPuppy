@@ -97,7 +97,6 @@ before(async () => {
     staticDir,
     sourceUrl: 'https://example.com/your-fork',
     adminPassword: 'test-admin-pass',
-    feedbackRelayKey: 'relay-test-key',
     allowImport: true,
     requireClient: false,
   });
@@ -377,6 +376,43 @@ describe('状态与消息', () => {
     assert.equal(afterDelete.data.messages[0].deleted, true);
   });
 
+  it('引用消息会保存快照，原消息删除后仍能显示引用', async () => {
+    const owner = await register('owner');
+    const puppy = await register('puppy');
+    await bind(owner, puppy);
+    const conversations = await request('GET', '/api/conversations', { token: owner.token });
+    const dm = conversations.data.views.find((row) => row.conversation.type === 'dm').conversation;
+
+    const original = await request('POST', `/api/conversations/${dm.id}/messages`, {
+      token: puppy.token,
+      body: { text: '今晚一起散步吗', images: [] },
+    });
+    assert.equal(original.status, 201, JSON.stringify(original.data));
+
+    const reply = await request('POST', `/api/conversations/${dm.id}/messages`, {
+      token: owner.token,
+      body: { text: '好呀', images: [], replyToId: original.data.message.id },
+    });
+    assert.equal(reply.status, 201, JSON.stringify(reply.data));
+    assert.equal(reply.data.message.replyTo.id, original.data.message.id);
+    assert.equal(reply.data.message.replyTo.senderNickname, puppy.user.nickname);
+    assert.equal(reply.data.message.replyTo.text, '今晚一起散步吗');
+    assert.equal(reply.data.message.replyTo.image, false);
+    assert.equal(reply.data.message.replyTo.deleted, false);
+
+    await request('DELETE', `/api/messages/${original.data.message.id}`, { token: puppy.token });
+    const list = await request('GET', `/api/conversations/${dm.id}/messages`, { token: owner.token });
+    const quoted = list.data.messages.find((row) => row.id === reply.data.message.id);
+    assert.equal(quoted.replyTo.deleted, true);
+    assert.equal(quoted.replyTo.text, '今晚一起散步吗');
+
+    const rejected = await request('POST', `/api/conversations/${dm.id}/messages`, {
+      token: owner.token,
+      body: { text: '再引用一次', images: [], replyToId: original.data.message.id },
+    });
+    assert.equal(rejected.status, 400);
+  });
+
   it('图片写入文件并生成缩略图，必须登录才能拉取', async () => {
     const owner = await register('owner');
     const puppy = await register('puppy');
@@ -414,6 +450,14 @@ describe('状态与消息', () => {
     const list = await request('GET', `/api/conversations/${dm.id}/messages`, { token: owner.token });
     assert.equal(list.data.messages[0].images[0], original);
     assert.equal(list.data.messages[0].imageThumbs[0], thumb);
+
+    const quoted = await request('POST', `/api/conversations/${dm.id}/messages`, {
+      token: owner.token,
+      body: { text: '这张图不错', images: [], replyToId: sent.data.message.id },
+    });
+    assert.equal(quoted.status, 201, JSON.stringify(quoted.data));
+    assert.equal(quoted.data.message.replyTo.image, true);
+    assert.equal(quoted.data.message.replyTo.thumb, thumb);
   });
 });
 
@@ -729,15 +773,15 @@ describe('意见反馈与币动画事件', () => {
       token: puppy.token,
       body: {
         content: '  希望首页刷新快一点  ',
-        source: 'yourpuppy',
-        appVersion: '2.0.0.b',
-        packageName: 'com.yourpuppy.app',
+        source: 'official',
+        appVersion: '2.0.1.a',
+        packageName: 'com.puppy.app',
       },
     });
     assert.equal(created.status, 201, JSON.stringify(created.data));
     assert.equal(created.data.feedback.content, '希望首页刷新快一点');
     assert.equal(created.data.feedback.status, 'open');
-    assert.equal(created.data.feedback.source, 'yourpuppy');
+    assert.equal(created.data.feedback.source, 'official');
 
     const listed = await request('GET', '/api/admin/feedbacks?status=open', { admin });
     assert.equal(listed.status, 200);
@@ -781,42 +825,13 @@ describe('意见反馈与币动画事件', () => {
     assert.equal(anonymous.status, 401);
   });
 
-  it('空白包反馈可以回传到主后台，并按来源分开显示', async () => {
-    const owner = await register('owner');
-    const local = await request('POST', '/api/feedback', {
-      token: owner.token,
-      body: { content: '官方包本地上报', source: 'official' },
-    });
-    assert.equal(local.status, 201, JSON.stringify(local.data));
-
-    const badKey = await fetch(base + '/api/feedback/relay', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-feedback-key': 'wrong-key' },
-      body: JSON.stringify({ content: '错误凭证', source: 'yourpuppy' }),
-    });
-    assert.equal(badKey.status, 401);
-
+  it('空白包反馈回传接口已移除', async () => {
     const relayed = await fetch(base + '/api/feedback/relay', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-feedback-key': 'relay-test-key' },
-      body: JSON.stringify({
-        content: '空白包用户从自己的服务器回传',
-        source: 'yourpuppy',
-        appVersion: '2.0.0.b',
-        packageName: 'com.yourpuppy.app',
-      }),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: '这条不该再被接收', source: 'yourpuppy' }),
     });
-    assert.equal(relayed.status, 201, await relayed.text());
-
-    const official = await request('GET', '/api/admin/feedbacks?source=official', { admin });
-    assert.equal(official.data.feedbacks.length, 1);
-    assert.equal(official.data.feedbacks[0].source, 'official');
-
-    const open = await request('GET', '/api/admin/feedbacks?source=yourpuppy', { admin });
-    assert.equal(open.data.feedbacks.length, 1);
-    assert.equal(open.data.feedbacks[0].source, 'yourpuppy');
-    assert.equal(open.data.feedbacks[0].appVersion, '2.0.0.b');
-    assert.equal(open.data.feedbacks[0].packageName, 'com.yourpuppy.app');
+    assert.equal(relayed.status, 404);
   });
 
   it('主人加币后小狗能拿到待播放事件，标记已看后不再重复', async () => {

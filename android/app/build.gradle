@@ -1,8 +1,8 @@
 apply plugin: 'com.android.application'
 
 def openFlavor = (findProperty('puppyFlavor') ?: 'official').toString() == 'yourpuppy'
-def appVersionCode = (findProperty('puppyVersionCode') ?: '17').toString().toInteger()
-def appVersionName = (findProperty('puppyVersionName') ?: (openFlavor ? '2.0.0.b' : '2.0.0.a')).toString()
+def appVersionCode = (findProperty('puppyVersionCode') ?: '18').toString().toInteger()
+def appVersionName = (findProperty('puppyVersionName') ?: (openFlavor ? '2.0.1.b' : '2.0.1.a')).toString()
 def appApplicationId = openFlavor ? 'com.yourpuppy.app' : 'com.puppy.app'
 def appLabel = openFlavor ? 'YourPuppy' : 'Puppy'
 

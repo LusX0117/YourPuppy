@@ -89,7 +89,7 @@ export default function UpdateDialog({ info, open, onClose, required = false }: 
           </DialogTitle>
           <DialogDescription>
             {size ? `安装包 ${size}，` : ''}下载完成后会直接打开安装界面。
-            {required ? ' 2.0.0 使用新的发布签名，如果系统提示签名不一致，请先卸载旧版再安装；聊天记录保存在服务器，不会丢失。' : ' 账户数据不受影响。'}
+            {required ? ' 如果系统提示签名不一致，请先卸载旧版再安装；聊天记录保存在服务器，不会丢失。' : ' 账户数据不受影响。'}
           </DialogDescription>
         </DialogHeader>
 

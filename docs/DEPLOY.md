@@ -1,6 +1,8 @@
 # 不用 Docker 的部署方式
 
-以 Debian/Ubuntu、Node.js 22、域名 `puppy.example.com` 为例。把域名、路径和密码换成你自己的。
+这条路适合已经有一台 Linux 服务器、也熟悉 Node.js 的人。如果服务器上还没有 Node，直接用 README 里的 Docker Compose 方式，少踩很多环境问题。
+
+下面以 Debian/Ubuntu、Node.js 22、域名 `puppy.example.com` 为例。把域名、路径和密码换成你自己的。
 
 ## 1. 准备运行用户和目录
 
@@ -35,7 +37,7 @@ ADMIN_PASSWORD=change-this-to-a-long-random-password
 SOURCE_URL=https://github.com/YiDiandianBL/YourPuppy
 ```
 
-`CLIENT_KEY` 可留空；留空时服务端不校验客户端标识。`FEEDBACK_RELAY_KEY` 只有主服务器需要，普通自托管实例请留空。
+`CLIENT_KEY` 可留空；留空时服务端不校验客户端标识。意见反馈只写入当前实例的数据库，不需要额外的回传密钥。
 
 ## 4. systemd
 
@@ -121,7 +123,7 @@ sudo certbot --nginx -d puppy.example.com
 ## 6. 首次使用
 
 1. 浏览器打开 `https://puppy.example.com/admin`，用 `ADMIN_PASSWORD` 登录。
-2. 手机安装空白 APK，首次启动填写 `https://puppy.example.com`。
+2. 手机安装 APK，首次启动填写 `https://puppy.example.com`。
 3. 注册第一个账号。第一个账号通常是主人，再注册小狗账号并绑定。
 
 ## 7. 备份与恢复

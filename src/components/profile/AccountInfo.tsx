@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { Camera, ChevronRight, Code2, ExternalLink, FileText, HardDrive, LogOut, MessageSquareHeart, Pencil, Server, ShieldAlert, Trash2, UserX } from 'lucide-react';
+import { AtSign, Camera, ChevronRight, Code2, ExternalLink, FileText, HardDrive, LogOut, MessageSquareHeart, Pencil, Server, ShieldAlert, Trash2, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -36,7 +36,7 @@ import { pickAvatar } from '@/lib/image';
 import { updateProfile } from '@/lib/repo/users';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
 import { canChangeServer } from '@/lib/server-config';
-import { SOURCE_LICENSE, SOURCE_URL } from '@/lib/source';
+import { SOURCE_LICENSE, SOURCE_URL, CONTACT_X_HANDLE, CONTACT_X_URL, IS_OPEN_SOURCE_BUILD } from '@/lib/source';
 import type { IUser } from '@/lib/types';
 
 interface AccountInfoProps {
@@ -232,22 +232,42 @@ export default function AccountInfo({ user }: AccountInfoProps) {
         </dl>
       </div>
 
-      <button
-        type="button"
-        onClick={() => setFeedbackOpen(true)}
-        className="glass tap flex w-full items-center gap-3 rounded-2xl p-4 text-left"
-      >
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary">
-          <MessageSquareHeart className="h-4 w-4" aria-hidden="true" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium text-foreground">意见反馈</span>
-          <span className="mt-0.5 block text-xs text-muted-foreground">
-            用得不顺手？告诉我们，会直接发到管理后台
+      {IS_OPEN_SOURCE_BUILD ? (
+        <a
+          href={CONTACT_X_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="glass tap flex w-full items-center gap-3 rounded-2xl p-4 text-left"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary">
+            <AtSign className="h-4 w-4" aria-hidden="true" />
           </span>
-        </span>
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      </button>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-foreground">联系开发者</span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">
+              X 私信 {CONTACT_X_HANDLE}
+            </span>
+          </span>
+          <ExternalLink className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </a>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setFeedbackOpen(true)}
+          className="glass tap flex w-full items-center gap-3 rounded-2xl p-4 text-left"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary">
+            <MessageSquareHeart className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-foreground">意见反馈</span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">
+              用得不顺手？告诉我们，会直接发到管理后台
+            </span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </button>
+      )}
 
       <section className="glass overflow-hidden rounded-2xl p-2">
         <button
@@ -339,7 +359,9 @@ export default function AccountInfo({ user }: AccountInfoProps) {
 
       <AppUpdateCard />
 
-      <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
+      {IS_OPEN_SOURCE_BUILD ? null : (
+        <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
+      )}
       <LegalDialog
         documentKey={legalDoc ?? 'terms'}
         open={legalDoc !== null}

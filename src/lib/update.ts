@@ -1,5 +1,7 @@
-// 应用内更新：启动时向服务器询问最新版本，有新版就下载并拉起系统安装器。
+// 应用内更新：启动时检查最新版本，有新版就下载并拉起系统安装器。
+// 空白包从 GitHub 的 latest.json 检查；官方包继续走自己的服务器。
 import { getApiBase } from '@/lib/server-config';
+import { IS_OPEN_SOURCE_BUILD } from '@/lib/source';
 import { isNativePushAvailable, PuppyPush } from '@/lib/native-push';
 
 export interface IUpdateInfo {
@@ -12,7 +14,10 @@ export interface IUpdateInfo {
   required?: boolean;
 }
 
-/** 只有服务器版本号更大才提示，避免同版本反复弹窗。 */
+/** 空白包的版本清单放在仓库根目录，Release 里放 APK。 */
+export const GITHUB_LATEST_URL = 'https://raw.githubusercontent.com/YiDiandianBL/YourPuppy/main/latest.json';
+
+/** 只有版本号更大才提示，避免同版本反复弹窗。 */
 export function pickUpdate(
   currentCode: number,
   latest: { versionCode?: number; versionName?: string } | null,
@@ -22,23 +27,46 @@ export function pickUpdate(
   return { versionCode: code, versionName: String(latest?.versionName ?? code) };
 }
 
-export async function checkAppUpdate(): Promise<IUpdateInfo | null> {
-  if (!isNativePushAvailable()) return null;
+type LatestManifest = IUpdateInfo & {
+  minVersionCode?: number;
+  apkUrl?: string;
+};
+
+async function fetchManifest(): Promise<{ base: string; latest: LatestManifest } | null> {
+  if (IS_OPEN_SOURCE_BUILD) {
+    const response = await fetch(`${GITHUB_LATEST_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!response.ok) return null;
+    return { base: '', latest: (await response.json()) as LatestManifest };
+  }
+
   const base = getApiBase();
   if (!base) return null;
-  const current = await PuppyPush.getVersion();
   const response = await fetch(`${base}/api/app/version`, { cache: 'no-store' });
   if (!response.ok) return null;
-  const latest = (await response.json()) as IUpdateInfo & { minVersionCode?: number };
-  const next = pickUpdate(Number(current.versionCode), latest);
+  return { base, latest: (await response.json()) as LatestManifest };
+}
+
+export async function checkAppUpdate(): Promise<IUpdateInfo | null> {
+  if (!isNativePushAvailable()) return null;
+  const manifest = await fetchManifest();
+  if (!manifest) return null;
+
+  const current = await PuppyPush.getVersion();
+  const next = pickUpdate(Number(current.versionCode), manifest.latest);
   if (!next) return null;
+
+  const rawUrl = String(manifest.latest.url ?? manifest.latest.apkUrl ?? '');
+  const minCode = Number(
+    manifest.latest.minVersionCode ?? (IS_OPEN_SOURCE_BUILD ? 0 : manifest.latest.versionCode ?? 0),
+  );
+
   return {
     versionCode: next.versionCode,
     versionName: next.versionName,
-    notes: String(latest.notes ?? ''),
-    size: Number(latest.size ?? 0),
-    url: latest.url?.startsWith('http') ? latest.url : `${base}${latest.url ?? ''}`,
-    required: Number(current.versionCode) < Number(latest.minVersionCode ?? latest.versionCode ?? 0),
+    notes: String(manifest.latest.notes ?? ''),
+    size: Number(manifest.latest.size ?? 0),
+    url: rawUrl.startsWith('http') ? rawUrl : `${manifest.base}${rawUrl}`,
+    required: Number(current.versionCode) < minCode,
   };
 }
 

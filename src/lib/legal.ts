@@ -1,8 +1,12 @@
 // EXPORTS: AGREEMENT_VERSION, LEGAL_OPERATOR, LEGAL_CONTACT, LEGAL_DOCUMENTS, LegalDocumentKey
+import { CONTACT_X_HANDLE, IS_OPEN_SOURCE_BUILD } from '@/lib/source';
 
 export const AGREEMENT_VERSION = '2026-12-14';
 export const LEGAL_OPERATOR = '待补充';
 export const LEGAL_CONTACT = '待补充';
+
+const APP_NAME = IS_OPEN_SOURCE_BUILD ? 'YourPuppy' : 'Puppy';
+const CONTACT_WAY = IS_OPEN_SOURCE_BUILD ? `X 私信 ${CONTACT_X_HANDLE}` : '应用内“意见反馈”';
 
 export type LegalDocumentKey = 'terms' | 'privacy';
 
@@ -23,12 +27,12 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKey, ILegalDocument> = {
     title: '用户协议',
     updatedAt: AGREEMENT_VERSION,
     intro:
-      '欢迎使用 Puppy。请在注册前完整阅读本协议。你勾选同意并完成注册，即表示你已理解并接受本协议的全部内容。',
+      `欢迎使用 ${APP_NAME}。请在注册前完整阅读本协议。你勾选同意并完成注册，即表示你已理解并接受本协议的全部内容。`,
     sections: [
       {
         heading: '1. 服务内容',
         paragraphs: [
-          'Puppy 是一个面向主人和小狗双角色的陪伴与互动应用，提供绑定关系、puppy 币、商店兑换、状态、聊天、动态和公告等功能。',
+          `${APP_NAME} 是一个面向主人和小狗双角色的陪伴与互动应用，提供绑定关系、puppy 币、商店兑换、状态、聊天、动态和公告等功能。`,
           '我们可能根据运营需要调整功能或停止部分服务，并会通过应用内公告等合理方式提示。',
         ],
       },
@@ -76,7 +80,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKey, ILegalDocument> = {
         heading: '7. 违约与处理',
         paragraphs: [
           '如果你违反本协议或社区规则，我们可能视情节采取删除内容、限制功能、封禁账号等措施。',
-          '对处理结果有疑问的，可以通过应用内“意见反馈”联系我们。',
+          `对处理结果有疑问的，可以通过${CONTACT_WAY}联系我们。`,
         ],
       },
       {
@@ -141,7 +145,7 @@ export const LEGAL_DOCUMENTS: Record<LegalDocumentKey, ILegalDocument> = {
           '你可以在应用内查看和修改昵称、头像，查看自己的币记录、动态和绑定关系。',
           '你可以举报违规内容、拉黑其他用户，并在“我的 → 黑名单”解除拉黑。',
           '你可以申请注销账号。注销提交后 7 天内可以登录撤销；期满后数据按本政策删除。',
-          '如需查询、更正或删除其他信息，可以通过应用内“意见反馈”联系我们。',
+          `如需查询、更正或删除其他信息，可以通过${CONTACT_WAY}联系我们。`,
         ],
       },
       {

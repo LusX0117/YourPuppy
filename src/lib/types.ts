@@ -148,6 +148,18 @@ export interface IConversation {
   createdAt: string;
 }
 
+export interface IMessageReply {
+  id: string;
+  senderNickname: string;
+  text: string;
+  /** 原消息里有没有图片 */
+  image: boolean;
+  /** 原消息图片缩略图，原消息删除后仍保留快照 */
+  thumb?: string;
+  /** 原消息是否已删除；由服务端按当前状态返回 */
+  deleted?: boolean;
+}
+
 export interface IMessage {
   id: string;
   conversationId: string;
@@ -160,6 +172,8 @@ export interface IMessage {
   images: string[];
   /** 缩略图地址，与 images 一一对应 */
   imageThumbs?: string[];
+  /** 引用的消息快照；没有引用时为 null */
+  replyTo?: IMessageReply | null;
   createdAt: string;
   deleted: boolean;
 }

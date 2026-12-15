@@ -263,6 +263,16 @@ const messageJson = (row, media) => ({
   senderNickname: row.sender_nickname,
   text: row.text,
   ...imageFields(media, 'message', row.id, row),
+  replyTo: row.reply_to_id
+    ? {
+        id: row.reply_to_id,
+        senderNickname: row.reply_to_sender,
+        text: row.reply_to_text,
+        image: Boolean(row.reply_to_image),
+        thumb: row.reply_to_thumb || '',
+        deleted: false,
+      }
+    : null,
   createdAt: row.created_at,
   deleted: Boolean(row.deleted),
 });
@@ -549,34 +559,13 @@ export function createApp({
   requireClient = null,
   clientKey = null,
   sourceUrl = null,
-  feedbackRelayKey = null,
 }) {
   const routes = [];
   const route = (method, pattern, handler, opts = {}) => routes.push({ method, pattern, handler, ...opts });
-  const FEEDBACK_RELAY_KEY = feedbackRelayKey ?? process.env.FEEDBACK_RELAY_KEY ?? '';
   const media = createMediaStore({
     db,
     mediaDir: mediaDir ?? join(process.cwd(), 'data', 'media'),
   });
-
-  // 反馈回传是公开接口，用最轻的内存限速挡住批量灌入。
-  const relayAttempts = new Map();
-  const relayAllowed = (ip) => {
-    const now = Date.now();
-    const recent = (relayAttempts.get(ip) ?? []).filter((at) => now - at < 60_000);
-    if (recent.length >= 5) {
-      relayAttempts.set(ip, recent);
-      return false;
-    }
-    recent.push(now);
-    relayAttempts.set(ip, recent);
-    if (relayAttempts.size > 1000) {
-      for (const [key, times] of relayAttempts) {
-        if (!times.some((at) => now - at < 60_000)) relayAttempts.delete(key);
-      }
-    }
-    return true;
-  };
 
   const findRoute = (method, path) => {
     for (const r of routes) {
@@ -982,12 +971,10 @@ export function createApp({
   route('GET', /^\/api\/admin\/feedbacks$/, ({ req, query }) => {
     requireAdmin(req);
     const status = String(query.get('status') ?? '');
-    const source = String(query.get('source') ?? '');
     const rows = db
       .prepare('SELECT * FROM feedbacks ORDER BY created_at DESC, id DESC')
       .all()
-      .filter((row) => !status || row.status === status)
-      .filter((row) => !source || (row.source ?? 'official') === source);
+      .filter((row) => !status || row.status === status);
     return { body: { feedbacks: rows.map(feedbackJson) } };
   });
 
@@ -1165,31 +1152,6 @@ export function createApp({
   }, { auth: true });
 
   /* ---- 意见反馈 ---- */
-  route('POST', /^\/api\/feedback\/relay$/, ({ body, req }) => {
-    if (!FEEDBACK_RELAY_KEY) throw new ApiError(404, '反馈回传未开放');
-    const ip = String(req.socket.remoteAddress ?? '');
-    if (!relayAllowed(ip)) throw new ApiError(429, '提交太频繁，请稍后再试');
-    const provided = String(req.headers['x-feedback-key'] ?? '');
-    const expected = Buffer.from(FEEDBACK_RELAY_KEY);
-    const actual = Buffer.from(provided);
-    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-      throw new ApiError(401, '反馈回传凭证不正确');
-    }
-    const source = body.source === 'yourpuppy' ? 'yourpuppy' : body.source === 'official' ? 'official' : '';
-    if (!source) throw bad('反馈来源不正确');
-    const content = text(body.content, { max: 500, label: '反馈内容' });
-    if (content.length < 5) throw bad('请至少写 5 个字，方便我们理解问题');
-    const appVersion = typeof body.appVersion === 'string' ? body.appVersion.trim().slice(0, 40) : '';
-    const packageName = typeof body.packageName === 'string' ? body.packageName.trim().slice(0, 80) : '';
-    const id = newId('fb_relay_');
-    const nickname = source === 'yourpuppy' ? '空白包用户' : '官方包用户';
-    db.prepare(
-      `INSERT INTO feedbacks (id, user_id, username, nickname, role, content, status, source, app_version, package_name, created_at, handled_at)
-       VALUES (?, 'relay', 'relay', ?, 'relay', ?, 'open', ?, ?, ?, ?, '')`,
-    ).run(id, nickname, content, source, appVersion, packageName, nowIso());
-    return { status: 201, body: { ok: true, id } };
-  });
-
   route('POST', /^\/api\/feedback$/, ({ body, user }) => {
     const content = text(body.content, { max: 1000, label: '反馈内容' });
     if (content.length < 5) throw bad('请至少写 5 个字，方便我们理解问题');
@@ -1670,13 +1632,19 @@ export function createApp({
       .filter((row) => !blocked.has(row.sender_id) && !deleting.has(row.sender_id));
     const avatarOf = db.prepare('SELECT avatar FROM users WHERE id = ?');
     const avatars = new Map();
+    const replyOf = db.prepare('SELECT deleted FROM messages WHERE id = ?');
     return {
       body: {
         messages: rows.map((row) => {
           if (!avatars.has(row.sender_id)) {
             avatars.set(row.sender_id, avatarOf.get(row.sender_id)?.avatar ?? '');
           }
-          return { ...messageJson(row, media), senderAvatar: avatars.get(row.sender_id) };
+          const message = messageJson(row, media);
+          if (message.replyTo) {
+            const original = replyOf.get(message.replyTo.id);
+            message.replyTo.deleted = original ? Boolean(original.deleted) : true;
+          }
+          return { ...message, senderAvatar: avatars.get(row.sender_id) };
         }),
       },
     };
@@ -1695,14 +1663,44 @@ export function createApp({
     if (content.length > 2000) throw bad('消息最多 2000 个字');
     const pics = images(body.images);
     if (!content && pics.length === 0) throw bad('说点什么再发送吧');
+
+    const replyToId = typeof body.replyToId === 'string' ? body.replyToId.trim() : '';
+    let quoted = null;
+    if (replyToId) {
+      quoted = db
+        .prepare('SELECT * FROM messages WHERE id = ? AND conversation_id = ?')
+        .get(replyToId, conversation.id);
+      if (!quoted) throw bad('引用的消息不存在');
+      if (quoted.deleted) throw bad('原消息已删除，不能引用');
+      if (blockedIds(db, user.id).has(quoted.sender_id)) throw bad('不能引用已拉黑用户的消息');
+    }
+
     const id = newId('msg_');
     const stored = await media.saveMany({ ownerType: 'message', ownerId: id, dataUrls: pics });
     const storedImages = pics.map((item, index) => stored[index]?.url ?? item);
     const storedThumbs = pics.map((item, index) => stored[index]?.thumbUrl ?? '');
+    const quotedImages = quoted ? parseJsonArray(quoted.images) : [];
+    const quotedThumbs = quoted ? parseJsonArray(quoted.image_thumbs) : [];
     db.prepare(
-      `INSERT INTO messages (id, conversation_id, sender_id, sender_nickname, text, images, image_thumbs, created_at, deleted)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-    ).run(id, conversation.id, user.id, user.nickname, content, JSON.stringify(storedImages), JSON.stringify(storedThumbs), nowIso());
+      `INSERT INTO messages (
+         id, conversation_id, sender_id, sender_nickname, text, images, image_thumbs,
+         reply_to_id, reply_to_sender, reply_to_text, reply_to_image, reply_to_thumb, created_at, deleted
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+    ).run(
+      id,
+      conversation.id,
+      user.id,
+      user.nickname,
+      content,
+      JSON.stringify(storedImages),
+      JSON.stringify(storedThumbs),
+      quoted?.id ?? '',
+      quoted?.sender_nickname ?? '',
+      quoted?.text ?? '',
+      quotedImages.length > 0 ? 1 : 0,
+      quotedThumbs[0] ?? quotedImages[0] ?? '',
+      nowIso(),
+    );
     broadcast(eventRecipients(db, conversation).filter((id) => id !== user.id), {
       type: 'message',
       title: conversation.type === 'group' ? `${user.nickname} · 团体频道` : user.nickname,
@@ -1919,7 +1917,7 @@ export function createApp({
       insert('INSERT INTO items (id, owner_id, name, expires_at, price, status, created_at) VALUES (?,?,?,?,?,?,?)', data.items, (i) => [i.id, i.ownerId, i.name, i.expiresAt, i.price, i.status, i.createdAt]);
       insert('INSERT INTO redemptions (id, item_id, item_name, price, puppy_id, puppy_nickname, owner_id, redeemed_at) VALUES (?,?,?,?,?,?,?,?)', data.redemptions, (r) => [r.id, r.itemId, r.itemName, r.price, r.puppyId, r.puppyNickname ?? '', r.ownerId, r.redeemedAt]);
       insert('INSERT INTO conversations (id, type, owner_id, puppy_id, created_at) VALUES (?,?,?,?,?)', data.conversations, (c) => [c.id, c.type, c.ownerId, c.puppyId ?? null, c.createdAt]);
-      insert('INSERT INTO messages (id, conversation_id, sender_id, sender_nickname, text, images, image_thumbs, created_at, deleted) VALUES (?,?,?,?,?,?,?,?,?)', data.messages, (m) => [m.id, m.conversationId, m.senderId, m.senderNickname ?? '', m.text ?? '', JSON.stringify(m.images ?? []), JSON.stringify(m.imageThumbs ?? []), m.createdAt, m.deleted ? 1 : 0]);
+      insert('INSERT INTO messages (id, conversation_id, sender_id, sender_nickname, text, images, image_thumbs, reply_to_id, reply_to_sender, reply_to_text, reply_to_image, reply_to_thumb, created_at, deleted) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', data.messages, (m) => [m.id, m.conversationId, m.senderId, m.senderNickname ?? '', m.text ?? '', JSON.stringify(m.images ?? []), JSON.stringify(m.imageThumbs ?? []), m.replyTo?.id ?? '', m.replyTo?.senderNickname ?? '', m.replyTo?.text ?? '', m.replyTo?.image ? 1 : 0, m.replyTo?.thumb ?? '', m.createdAt, m.deleted ? 1 : 0]);
       insert('INSERT INTO posts (id, owner_id, author_id, author_nickname, text, images, image_thumbs, created_at) VALUES (?,?,?,?,?,?,?,?)', data.posts, (p) => [p.id, p.ownerId, p.authorId, p.authorNickname ?? '', p.text ?? '', JSON.stringify(p.images ?? []), JSON.stringify(p.imageThumbs ?? []), p.createdAt]);
       for (const post of data.posts) {
         for (const userId of post.likedBy ?? []) {
@@ -2062,7 +2060,7 @@ export function createApp({
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
     }
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Admin-Token, X-Puppy-Client, X-Feedback-Key');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Admin-Token, X-Puppy-Client');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
@@ -2074,7 +2072,6 @@ export function createApp({
     const publicApi = pathname === '/api/health'
       || pathname === '/api/app/version'
       || pathname === '/api/app/download'
-      || pathname === '/api/feedback/relay'
       || pathname === '/api/admin/login'
       || pathname.startsWith('/api/admin/');
     if (REQUIRE_CLIENT && pathname.startsWith('/api/') && !publicApi) {

@@ -5,7 +5,7 @@
 // 空白包：
 //   node scripts/build-android.mjs yourpuppy
 //
-// 可选：PUPPY_VERSION_CODE=17 PUPPY_VERSION_NAME=2.0.0.a PUPPY_KEYSTORE_PROPERTIES=...
+// 可选：PUPPY_VERSION_CODE=18 PUPPY_VERSION_NAME=2.0.1.a PUPPY_KEYSTORE_PROPERTIES=...
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +15,8 @@ const flavor = process.argv[2] === 'yourpuppy' ? 'yourpuppy' : 'official';
 const isOpen = flavor === 'yourpuppy';
 const root = process.cwd();
 const androidDir = path.join(root, 'android');
-const buildVersionName = process.env.PUPPY_VERSION_NAME ?? (isOpen ? '2.0.0.b' : '2.0.0.a');
+const buildVersionCode = process.env.PUPPY_VERSION_CODE ?? '18';
+const buildVersionName = process.env.PUPPY_VERSION_NAME ?? (isOpen ? '2.0.1.b' : '2.0.1.a');
 
 function run(command, args, extraEnv = {}, cwd = root) {
   const result = spawnSync(command, args, {
@@ -68,10 +69,6 @@ if (isOpen) {
 
 delete env.VITE_FEEDBACK_URL;
 delete env.VITE_FEEDBACK_KEY;
-if (isOpen && process.env.PUPPY_FEEDBACK_URL && process.env.PUPPY_FEEDBACK_KEY) {
-  env.VITE_FEEDBACK_URL = process.env.PUPPY_FEEDBACK_URL;
-  env.VITE_FEEDBACK_KEY = process.env.PUPPY_FEEDBACK_KEY;
-}
 
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
@@ -91,9 +88,9 @@ run(npx, ['cap', 'sync', 'android'], env);
 const gradleArgs = [
   'assembleRelease',
   `-PpuppyFlavor=${flavor}`,
+  `-PpuppyVersionCode=${buildVersionCode}`,
+  `-PpuppyVersionName=${buildVersionName}`,
 ];
-if (process.env.PUPPY_VERSION_CODE) gradleArgs.push(`-PpuppyVersionCode=${process.env.PUPPY_VERSION_CODE}`);
-if (process.env.PUPPY_VERSION_NAME) gradleArgs.push(`-PpuppyVersionName=${process.env.PUPPY_VERSION_NAME}`);
 run(gradle, gradleArgs, { ...env, JAVA_HOME: process.env.JAVA_HOME ?? '' }, androidDir);
 
 const apk = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
@@ -103,6 +100,21 @@ fs.mkdirSync(outDir, { recursive: true });
 const out = path.join(outDir, `${isOpen ? 'YourPuppy' : 'Puppy'}-v${buildVersionName}.apk`);
 fs.copyFileSync(apk, out);
 const hash = crypto.createHash('sha256').update(fs.readFileSync(out)).digest('hex').toUpperCase();
+const size = fs.statSync(out).size;
 console.log(`\n✓ ${out}`);
 console.log(`  SHA-256: ${hash}`);
-console.log(`  大小: ${fs.statSync(out).size} 字节\n`);
+console.log(`  大小: ${size} 字节\n`);
+
+// 空白包的版本清单：App 从这里检查更新，APK 放在同版本 Release 里。
+if (isOpen) {
+  const latest = {
+    versionCode: Number(buildVersionCode),
+    versionName: buildVersionName,
+    minVersionCode: Number(process.env.PUPPY_MIN_VERSION_CODE ?? '16'),
+    notes: process.env.PUPPY_RELEASE_NOTES ?? '修复聊天键盘遮挡；新增引用回复；优化开源使用说明。',
+    size,
+    url: `https://github.com/YiDiandianBL/YourPuppy/releases/download/v${buildVersionName}/YourPuppy-v${buildVersionName}.apk`,
+  };
+  fs.writeFileSync(path.join(root, 'latest.json'), `${JSON.stringify(latest, null, 2)}\n`);
+  console.log(`✓ latest.json（${latest.versionName} / ${latest.versionCode}）\n`);
+}

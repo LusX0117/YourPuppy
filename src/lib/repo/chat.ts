@@ -88,6 +88,7 @@ export async function sendMessage(
   _senderId: string,
   text: string,
   images: string[],
+  replyToId?: string,
 ): Promise<ISendResult> {
   const contentError = validateMessageContent(text, images);
   if (contentError) return { ok: false, message: contentError };
@@ -95,7 +96,7 @@ export async function sendMessage(
   try {
     const data = await api.post<{ message: IMessage }>(
       `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
-      { text, images },
+      { text, images, ...(replyToId ? { replyToId } : {}) },
     );
     notifyDataChanged();
     return { ok: true, data: data.message };
