@@ -97,6 +97,7 @@ before(async () => {
     staticDir,
     sourceUrl: 'https://example.com/your-fork',
     adminPassword: 'test-admin-pass',
+    feedbackRelayKey: 'relay-test-key',
     allowImport: true,
     requireClient: false,
   });
@@ -726,11 +727,17 @@ describe('意见反馈与币动画事件', () => {
 
     const created = await request('POST', '/api/feedback', {
       token: puppy.token,
-      body: { content: '  希望首页刷新快一点  ' },
+      body: {
+        content: '  希望首页刷新快一点  ',
+        source: 'yourpuppy',
+        appVersion: '2.0.0.b',
+        packageName: 'com.yourpuppy.app',
+      },
     });
     assert.equal(created.status, 201, JSON.stringify(created.data));
     assert.equal(created.data.feedback.content, '希望首页刷新快一点');
     assert.equal(created.data.feedback.status, 'open');
+    assert.equal(created.data.feedback.source, 'yourpuppy');
 
     const listed = await request('GET', '/api/admin/feedbacks?status=open', { admin });
     assert.equal(listed.status, 200);
@@ -772,6 +779,44 @@ describe('意见反馈与币动画事件', () => {
 
     const anonymous = await request('POST', '/api/feedback', { body: { content: '没有登录也要发反馈' } });
     assert.equal(anonymous.status, 401);
+  });
+
+  it('空白包反馈可以回传到主后台，并按来源分开显示', async () => {
+    const owner = await register('owner');
+    const local = await request('POST', '/api/feedback', {
+      token: owner.token,
+      body: { content: '官方包本地上报', source: 'official' },
+    });
+    assert.equal(local.status, 201, JSON.stringify(local.data));
+
+    const badKey = await fetch(base + '/api/feedback/relay', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-feedback-key': 'wrong-key' },
+      body: JSON.stringify({ content: '错误凭证', source: 'yourpuppy' }),
+    });
+    assert.equal(badKey.status, 401);
+
+    const relayed = await fetch(base + '/api/feedback/relay', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-feedback-key': 'relay-test-key' },
+      body: JSON.stringify({
+        content: '空白包用户从自己的服务器回传',
+        source: 'yourpuppy',
+        appVersion: '2.0.0.b',
+        packageName: 'com.yourpuppy.app',
+      }),
+    });
+    assert.equal(relayed.status, 201, await relayed.text());
+
+    const official = await request('GET', '/api/admin/feedbacks?source=official', { admin });
+    assert.equal(official.data.feedbacks.length, 1);
+    assert.equal(official.data.feedbacks[0].source, 'official');
+
+    const open = await request('GET', '/api/admin/feedbacks?source=yourpuppy', { admin });
+    assert.equal(open.data.feedbacks.length, 1);
+    assert.equal(open.data.feedbacks[0].source, 'yourpuppy');
+    assert.equal(open.data.feedbacks[0].appVersion, '2.0.0.b');
+    assert.equal(open.data.feedbacks[0].packageName, 'com.yourpuppy.app');
   });
 
   it('主人加币后小狗能拿到待播放事件，标记已看后不再重复', async () => {

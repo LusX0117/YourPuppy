@@ -252,6 +252,11 @@
         <section id="tab-feedback" class="hidden">
           <div class="panel">
             <div class="toolbar">
+              <select id="fb-source">
+                <option value="">全部来源</option>
+                <option value="official">官方包</option>
+                <option value="yourpuppy">空白包</option>
+              </select>
               <select id="fb-status">
                 <option value="">全部反馈</option>
                 <option value="open">未处理</option>
@@ -356,6 +361,7 @@
         });
       });
 
+      $('fb-source').addEventListener('change', loadFeedbacks);
       $('fb-status').addEventListener('change', loadFeedbacks);
       $('fb-refresh').addEventListener('click', loadFeedbacks);
       $('rp-status').addEventListener('change', loadReports);
@@ -532,7 +538,11 @@
       async function loadFeedbacks() {
         try {
           const status = $('fb-status').value;
-          const data = await api('/api/admin/feedbacks' + (status ? ('?status=' + encodeURIComponent(status)) : ''));
+          const source = $('fb-source').value;
+          const params = new URLSearchParams();
+          if (status) params.set('status', status);
+          if (source) params.set('source', source);
+          const data = await api('/api/admin/feedbacks' + (params.toString() ? ('?' + params.toString()) : ''));
           state.feedbacks = data.feedbacks || [];
           renderFeedbacks();
         } catch (err) { toast(err.message); }
@@ -554,16 +564,25 @@
 
           const head = document.createElement('div');
           head.className = 'ann-head';
+          const isRelay = item.userId === 'relay';
+          const isOpen = item.source === 'yourpuppy';
           const who = document.createElement('strong');
-          who.textContent = item.nickname + '（' + (item.role === 'owner' ? '主人' : '小狗') + '）';
+          who.textContent = isRelay
+            ? (isOpen ? '空白包用户' : '官方包用户')
+            : item.nickname + '（' + (item.role === 'owner' ? '主人' : '小狗') + '）';
           const uname = document.createElement('span');
           uname.className = 'muted';
           uname.style.fontSize = '12px';
-          uname.textContent = '@' + item.username;
+          uname.textContent = isRelay
+            ? (item.appVersion ? 'v' + item.appVersion : '')
+            : '@' + item.username;
+          const sourcePill = document.createElement('span');
+          sourcePill.className = 'pill off';
+          sourcePill.textContent = isOpen ? '空白包' : '官方包';
           const pill = document.createElement('span');
           pill.className = 'pill' + (item.status === 'handled' ? ' off' : '');
           pill.textContent = item.status === 'handled' ? '已处理' : '未处理';
-          head.append(who, uname, pill);
+          head.append(who, uname, sourcePill, pill);
 
           const body = document.createElement('p');
           body.textContent = item.content;

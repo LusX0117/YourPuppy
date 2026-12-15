@@ -166,6 +166,9 @@ const feedbackJson = (row) => ({
   role: row.role,
   content: row.content,
   status: row.status,
+  source: row.source ?? 'official',
+  appVersion: row.app_version ?? '',
+  packageName: row.package_name ?? '',
   createdAt: row.created_at,
   handledAt: row.handled_at,
 });
@@ -546,13 +549,34 @@ export function createApp({
   requireClient = null,
   clientKey = null,
   sourceUrl = null,
+  feedbackRelayKey = null,
 }) {
   const routes = [];
   const route = (method, pattern, handler, opts = {}) => routes.push({ method, pattern, handler, ...opts });
+  const FEEDBACK_RELAY_KEY = feedbackRelayKey ?? process.env.FEEDBACK_RELAY_KEY ?? '';
   const media = createMediaStore({
     db,
     mediaDir: mediaDir ?? join(process.cwd(), 'data', 'media'),
   });
+
+  // 反馈回传是公开接口，用最轻的内存限速挡住批量灌入。
+  const relayAttempts = new Map();
+  const relayAllowed = (ip) => {
+    const now = Date.now();
+    const recent = (relayAttempts.get(ip) ?? []).filter((at) => now - at < 60_000);
+    if (recent.length >= 5) {
+      relayAttempts.set(ip, recent);
+      return false;
+    }
+    recent.push(now);
+    relayAttempts.set(ip, recent);
+    if (relayAttempts.size > 1000) {
+      for (const [key, times] of relayAttempts) {
+        if (!times.some((at) => now - at < 60_000)) relayAttempts.delete(key);
+      }
+    }
+    return true;
+  };
 
   const findRoute = (method, path) => {
     for (const r of routes) {
@@ -958,10 +982,12 @@ export function createApp({
   route('GET', /^\/api\/admin\/feedbacks$/, ({ req, query }) => {
     requireAdmin(req);
     const status = String(query.get('status') ?? '');
+    const source = String(query.get('source') ?? '');
     const rows = db
       .prepare('SELECT * FROM feedbacks ORDER BY created_at DESC, id DESC')
       .all()
-      .filter((row) => !status || row.status === status);
+      .filter((row) => !status || row.status === status)
+      .filter((row) => !source || (row.source ?? 'official') === source);
     return { body: { feedbacks: rows.map(feedbackJson) } };
   });
 
@@ -1139,14 +1165,42 @@ export function createApp({
   }, { auth: true });
 
   /* ---- 意见反馈 ---- */
+  route('POST', /^\/api\/feedback\/relay$/, ({ body, req }) => {
+    if (!FEEDBACK_RELAY_KEY) throw new ApiError(404, '反馈回传未开放');
+    const ip = String(req.socket.remoteAddress ?? '');
+    if (!relayAllowed(ip)) throw new ApiError(429, '提交太频繁，请稍后再试');
+    const provided = String(req.headers['x-feedback-key'] ?? '');
+    const expected = Buffer.from(FEEDBACK_RELAY_KEY);
+    const actual = Buffer.from(provided);
+    if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+      throw new ApiError(401, '反馈回传凭证不正确');
+    }
+    const source = body.source === 'yourpuppy' ? 'yourpuppy' : body.source === 'official' ? 'official' : '';
+    if (!source) throw bad('反馈来源不正确');
+    const content = text(body.content, { max: 500, label: '反馈内容' });
+    if (content.length < 5) throw bad('请至少写 5 个字，方便我们理解问题');
+    const appVersion = typeof body.appVersion === 'string' ? body.appVersion.trim().slice(0, 40) : '';
+    const packageName = typeof body.packageName === 'string' ? body.packageName.trim().slice(0, 80) : '';
+    const id = newId('fb_relay_');
+    const nickname = source === 'yourpuppy' ? '空白包用户' : '官方包用户';
+    db.prepare(
+      `INSERT INTO feedbacks (id, user_id, username, nickname, role, content, status, source, app_version, package_name, created_at, handled_at)
+       VALUES (?, 'relay', 'relay', ?, 'relay', ?, 'open', ?, ?, ?, ?, '')`,
+    ).run(id, nickname, content, source, appVersion, packageName, nowIso());
+    return { status: 201, body: { ok: true, id } };
+  });
+
   route('POST', /^\/api\/feedback$/, ({ body, user }) => {
     const content = text(body.content, { max: 1000, label: '反馈内容' });
     if (content.length < 5) throw bad('请至少写 5 个字，方便我们理解问题');
+    const source = body.source === 'yourpuppy' ? 'yourpuppy' : 'official';
+    const appVersion = typeof body.appVersion === 'string' ? body.appVersion.trim().slice(0, 40) : '';
+    const packageName = typeof body.packageName === 'string' ? body.packageName.trim().slice(0, 80) : '';
     const id = newId('fb_');
     db.prepare(
-      `INSERT INTO feedbacks (id, user_id, username, nickname, role, content, status, created_at, handled_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'open', ?, '')`,
-    ).run(id, user.id, user.username, user.nickname, user.role, content, nowIso());
+      `INSERT INTO feedbacks (id, user_id, username, nickname, role, content, status, source, app_version, package_name, created_at, handled_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, '')`,
+    ).run(id, user.id, user.username, user.nickname, user.role, content, source, appVersion, packageName, nowIso());
     return {
       status: 201,
       body: { feedback: feedbackJson(db.prepare('SELECT * FROM feedbacks WHERE id = ?').get(id)) },
@@ -2008,7 +2062,7 @@ export function createApp({
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
     }
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Admin-Token, X-Puppy-Client');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Admin-Token, X-Puppy-Client, X-Feedback-Key');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
@@ -2020,6 +2074,7 @@ export function createApp({
     const publicApi = pathname === '/api/health'
       || pathname === '/api/app/version'
       || pathname === '/api/app/download'
+      || pathname === '/api/feedback/relay'
       || pathname === '/api/admin/login'
       || pathname.startsWith('/api/admin/');
     if (REQUIRE_CLIENT && pathname.startsWith('/api/') && !publicApi) {

@@ -35,7 +35,7 @@ ADMIN_PASSWORD=change-this-to-a-long-random-password
 SOURCE_URL=https://github.com/YiDiandianBL/YourPuppy
 ```
 
-`CLIENT_KEY` 可留空；留空时服务端不校验客户端标识。
+`CLIENT_KEY` 可留空；留空时服务端不校验客户端标识。`FEEDBACK_RELAY_KEY` 只有主服务器需要，普通自托管实例请留空。
 
 ## 4. systemd
 

@@ -21,6 +21,7 @@ const server = createApp({
   adminPassword: process.env.ADMIN_PASSWORD,
   clientKey: process.env.CLIENT_KEY,
   sourceUrl: process.env.SOURCE_URL,
+  feedbackRelayKey: process.env.FEEDBACK_RELAY_KEY,
 });
 
 // 历史 data URL 图片迁到文件；迁移失败也继续启动，接口会退回 data URL。

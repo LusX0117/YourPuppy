@@ -196,6 +196,9 @@ CREATE TABLE IF NOT EXISTS feedbacks (
   role TEXT NOT NULL,
   content TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'open',
+  source TEXT NOT NULL DEFAULT 'official',
+  app_version TEXT NOT NULL DEFAULT '',
+  package_name TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   handled_at TEXT NOT NULL DEFAULT ''
 );
@@ -286,6 +289,16 @@ function migrate(db) {
   const mediaColumns = db.prepare('PRAGMA table_info(media)').all().map((row) => row.name);
   if (!mediaColumns.includes('thumb_mime')) {
     db.exec("ALTER TABLE media ADD COLUMN thumb_mime TEXT NOT NULL DEFAULT ''");
+  }
+  const feedbackColumns = db.prepare('PRAGMA table_info(feedbacks)').all().map((row) => row.name);
+  if (!feedbackColumns.includes('source')) {
+    db.exec("ALTER TABLE feedbacks ADD COLUMN source TEXT NOT NULL DEFAULT 'official'");
+  }
+  if (!feedbackColumns.includes('app_version')) {
+    db.exec("ALTER TABLE feedbacks ADD COLUMN app_version TEXT NOT NULL DEFAULT ''");
+  }
+  if (!feedbackColumns.includes('package_name')) {
+    db.exec("ALTER TABLE feedbacks ADD COLUMN package_name TEXT NOT NULL DEFAULT ''");
   }
 }
 

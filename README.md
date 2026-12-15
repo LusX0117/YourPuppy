@@ -2,7 +2,7 @@
 
 一个可以自己部署的情侣/陪伴类小 App：主人和小狗两种角色，包含绑定、聊天、动态、状态、金币、商店和管理后台。前端是 React + Capacitor Android，后端是 Node.js + SQLite，图片存本地文件。
 
-> 本仓库不包含任何官方服务器地址、生产数据库、用户数据或发布签名。仓库里的空白 APK 不预置服务器，第一次打开会要求填写你自己部署的地址。
+> 本仓库的源码不包含官方业务服务器地址、生产数据库、用户数据或发布签名。仓库里的空白 APK 不预置业务服务器，第一次打开会要求填写你自己部署的地址；官方发布的空白包另带一个只用于意见反馈回传的地址，普通自托管构建不设置 `PUPPY_FEEDBACK_URL` / `PUPPY_FEEDBACK_KEY` 即可完全去掉。
 
 ## 功能
 
@@ -10,7 +10,8 @@
 - 聊天、动态、状态、评论、图片消息
 - 金币、商店、兑换记录
 - 举报、拉黑、账号注销冷静期
-- 管理后台：公告、账号、举报、反馈、备份
+- 意见反馈：官方包直接进主管理后台；空白包写入自己的后台，并可按构建配置回传到主后台
+- 管理后台：公告、账号、举报、反馈、备份；反馈可按「官方包 / 空白包」分开筛选
 - Android 本地缓存：文字、已看过的图片、首页/成员/金币/商店/我的页面离线可看
 - 离线只读：断网时禁止加币、兑换、改资料、举报/拉黑；已读状态联网后同步
 - 图片鉴权拉取，不暴露公开图片 URL
@@ -98,6 +99,7 @@ App 里填 `http://服务器IP` 时会显示明文传输风险提示，需要手
 | `ADMIN_PASSWORD` | 是 | 管理后台密码，至少 20 位随机字符串；不设置会拒绝启动 |
 | `APP_DOMAIN` | Compose 必填 | Caddy 使用的域名；`:80` 表示纯 HTTP |
 | `CLIENT_KEY` | 否 | 客户端标识；填了以后 App 要填同样的值。只挡普通浏览器，不是安全边界 |
+| `FEEDBACK_RELAY_KEY` | 否 | 主服务器接收空白包反馈回传的共享密钥；普通自托管实例不要设置 |
 | `SOURCE_URL` | 否 | 管理后台页脚的开源代码地址 |
 | `PORT` | 否 | 服务端口，Compose 内固定 8080 |
 | `DB_FILE` | 否 | SQLite 路径，默认 `/data/puppy.db` |
@@ -122,7 +124,7 @@ npm run server       # 后端，默认 23872
 ```bash
 npm run typecheck
 npm test             # 前端 127 项
-npm run test:api     # 后端 50 项
+npm run test:api     # 后端 51 项
 ```
 
 ## 构建 Android APK
@@ -153,6 +155,16 @@ keyPassword=你的密码
 PUPPY_KEYSTORE_PROPERTIES=android/keystore-open.properties \
 node scripts/build-android.mjs yourpuppy
 ```
+
+如果这是你发布的空白包，并且希望把反馈额外回传到你的主管理后台，再加上：
+
+```bash
+PUPPY_FEEDBACK_URL=https://你的主服务器 \
+PUPPY_FEEDBACK_KEY=你的回传密钥 \
+node scripts/build-android.mjs yourpuppy
+```
+
+回传只包含反馈正文、来源（官方包/空白包）、版本号和包名，不包含账号、token、聊天或图片。普通自托管者不设置这两个变量即可完全关闭回传。
 
 产物：`release/YourPuppy-v2.0.0.b.apk`。
 
@@ -188,6 +200,7 @@ docs/DEPLOY.md       不用 Docker 的部署方式
 - 空白包允许 `http://`，但会强制显示风险提示；公网使用请配 HTTPS。
 - `CLIENT_KEY` 只能挡住不会伪造请求头的普通浏览器，不能当作鉴权。
 - `ADMIN_PASSWORD` 必须改成长随机密码；默认示例密码不存在。
+- 反馈回传接口只接收反馈正文、来源和版本元数据，不接收账号、token、聊天或图片；主服务器仍应设置 `FEEDBACK_RELAY_KEY` 并保留限速。
 - 备份文件包含数据库和图片，请按敏感数据保管。
 - 图片通过 App 带 token 拉取，不提供公开图片 URL；但服务器文件系统本身仍应限制访问权限。
 

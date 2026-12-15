@@ -15,6 +15,7 @@ const flavor = process.argv[2] === 'yourpuppy' ? 'yourpuppy' : 'official';
 const isOpen = flavor === 'yourpuppy';
 const root = process.cwd();
 const androidDir = path.join(root, 'android');
+const buildVersionName = process.env.PUPPY_VERSION_NAME ?? (isOpen ? '2.0.0.b' : '2.0.0.a');
 
 function run(command, args, extraEnv = {}, cwd = root) {
   const result = spawnSync(command, args, {
@@ -34,6 +35,9 @@ const env = {
   PUPPY_FLAVOR: flavor,
   VITE_SOURCE_URL:
     process.env.PUPPY_SOURCE_URL || 'https://github.com/YiDiandianBL/YourPuppy',
+  VITE_APP_FLAVOR: flavor,
+  VITE_APP_VERSION: buildVersionName,
+  VITE_APP_PACKAGE: isOpen ? 'com.yourpuppy.app' : 'com.puppy.app',
 };
 
 const signingInput = process.env.PUPPY_KEYSTORE_PROPERTIES || 'android/keystore.properties';
@@ -62,6 +66,13 @@ if (isOpen) {
   delete env.VITE_SELFHOST;
 }
 
+delete env.VITE_FEEDBACK_URL;
+delete env.VITE_FEEDBACK_KEY;
+if (isOpen && process.env.PUPPY_FEEDBACK_URL && process.env.PUPPY_FEEDBACK_KEY) {
+  env.VITE_FEEDBACK_URL = process.env.PUPPY_FEEDBACK_URL;
+  env.VITE_FEEDBACK_KEY = process.env.PUPPY_FEEDBACK_KEY;
+}
+
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const gradle = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
@@ -87,10 +98,9 @@ run(gradle, gradleArgs, { ...env, JAVA_HOME: process.env.JAVA_HOME ?? '' }, andr
 
 const apk = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk');
 if (!fs.existsSync(apk)) throw new Error(`没有找到构建产物：${apk}`);
-const versionName = process.env.PUPPY_VERSION_NAME ?? (isOpen ? '2.0.0.b' : '2.0.0.a');
 const outDir = path.join(root, 'release');
 fs.mkdirSync(outDir, { recursive: true });
-const out = path.join(outDir, `${isOpen ? 'YourPuppy' : 'Puppy'}-v${versionName}.apk`);
+const out = path.join(outDir, `${isOpen ? 'YourPuppy' : 'Puppy'}-v${buildVersionName}.apk`);
 fs.copyFileSync(apk, out);
 const hash = crypto.createHash('sha256').update(fs.readFileSync(out)).digest('hex').toUpperCase();
 console.log(`\n✓ ${out}`);
