@@ -1,0 +1,40 @@
+name: yourpuppy
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      DB_FILE: /data/puppy.db
+      STATIC_DIR: /app/dist
+      APK_DIR: /data/apk
+      MEDIA_DIR: /data/media
+      ALLOW_IMPORT: "0"
+      MIGRATE_MEDIA: "1"
+    volumes:
+      - puppy-data:/data
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  puppy-data:
+  caddy-data:
+  caddy-config:

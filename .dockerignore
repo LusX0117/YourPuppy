@@ -1,0 +1,16 @@
+node_modules
+dist
+data
+apk
+release
+android
+docs
+ui-check
+.git
+.gitignore
+.env
+*.apk
+*.keystore
+*.jks
+keystore.properties
+keystore-open.properties

@@ -1,0 +1,721 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "./tailwind-theme.css";
+@import "./typography.css";
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--background);
+    background-image:
+      linear-gradient(180deg, #fff8f0 0%, #fceddd 46%, #f8e5d0 100%);
+    background-attachment: fixed;
+  }
+
+  #root {
+    min-height: 100dvh;
+  }
+
+  ::selection {
+    background: hsl(25 80% 54% / 0.22);
+  }
+}
+
+@layer utilities {
+  /* ---------- 背景光斑：固定的两团柔光，制造空气感 ---------- */
+  .app-aurora::before,
+  .app-aurora::after {
+    content: '';
+    position: fixed;
+    z-index: 0;
+    border-radius: 999px;
+    filter: blur(60px);
+    opacity: 0.8;
+    pointer-events: none;
+  }
+
+  .app-aurora::before {
+    width: 46vw;
+    height: 46vw;
+    max-width: 340px;
+    max-height: 340px;
+    top: -8vh;
+    right: -12vw;
+    background: radial-gradient(circle, hsl(24 100% 72% / 0.9), transparent 68%);
+  }
+
+  .app-aurora::after {
+    width: 52vw;
+    height: 52vw;
+    max-width: 380px;
+    max-height: 380px;
+    bottom: 6vh;
+    left: -16vw;
+    background: radial-gradient(circle, hsl(42 100% 76% / 0.75), transparent 70%);
+  }
+
+  /* ---------- 液态玻璃 ---------- */  .glass {
+    background: linear-gradient(
+      145deg,
+      hsl(0 0% 100% / 0.72) 0%,
+      hsl(32 100% 98% / 0.5) 48%,
+      hsl(28 90% 96% / 0.62) 100%
+    );
+    backdrop-filter: blur(22px) saturate(180%);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    border: 1px solid hsl(0 0% 100% / 0.7);
+    box-shadow:
+      0 18px 40px -24px hsl(24 65% 32% / 0.45),
+      0 2px 8px -4px hsl(24 65% 32% / 0.18),
+      inset 0 1px 0 hsl(0 0% 100% / 0.9);
+  }
+
+  .glass-strong {
+    background: linear-gradient(
+      150deg,
+      hsl(0 0% 100% / 0.86) 0%,
+      hsl(34 100% 98% / 0.7) 100%
+    );
+    backdrop-filter: blur(26px) saturate(190%);
+    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    border: 1px solid hsl(0 0% 100% / 0.78);
+    box-shadow:
+      0 22px 50px -26px hsl(24 65% 30% / 0.5),
+      inset 0 1px 0 hsl(0 0% 100% / 0.95);
+  }
+
+  .glass-bar {
+    background: linear-gradient(180deg, hsl(34 90% 98% / 0.92), hsl(32 80% 96% / 0.78));
+    backdrop-filter: blur(18px) saturate(170%);
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+  }
+
+  /* 直接用 bg-card 的卡片也自动获得玻璃质感 */
+  .bg-card {
+    backdrop-filter: blur(18px) saturate(165%);
+    -webkit-backdrop-filter: blur(18px) saturate(165%);
+    box-shadow:
+      0 16px 34px -26px hsl(24 65% 30% / 0.5),
+      inset 0 1px 0 hsl(0 0% 100% / 0.8);
+  }
+
+  /* 顶部的第一缕高光，模拟玻璃厚度 */
+  .glass-sheen {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .glass-sheen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(
+      115deg,
+      hsl(0 0% 100% / 0.55) 0%,
+      hsl(0 0% 100% / 0) 32%,
+      hsl(0 0% 100% / 0) 72%,
+      hsl(30 100% 90% / 0.3) 100%
+    );
+    pointer-events: none;
+  }
+
+  /* ---------- 动效 ---------- */
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 14px, 0) scale(0.985);
+      filter: blur(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+      filter: blur(0);
+    }
+  }
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 18px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes pop-in {
+    0% {
+      opacity: 0;
+      transform: scale(0.9);
+    }
+    60% {
+      opacity: 1;
+      transform: scale(1.02);
+    }
+    100% {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes float-soft {
+    0%,
+    100% {
+      transform: translate3d(0, 0, 0);
+    }
+    50% {
+      transform: translate3d(0, -6px, 0);
+    }
+  }
+
+  @keyframes shimmer {
+    from {
+      background-position: -160% 0;
+    }
+    to {
+      background-position: 260% 0;
+    }
+  }
+
+  .page-enter {
+    animation: page-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: transform, opacity;
+  }
+
+  .rise {
+    animation: rise-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .pop {
+    animation: pop-in 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+
+  .float-soft {
+    animation: float-soft 6s ease-in-out infinite;
+  }
+
+  .stagger > * {
+    animation: rise-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .stagger > *:nth-child(1) {
+    animation-delay: 0.02s;
+  }
+
+  .stagger > *:nth-child(2) {
+    animation-delay: 0.06s;
+  }
+
+  .stagger > *:nth-child(3) {
+    animation-delay: 0.1s;
+  }
+
+  .stagger > *:nth-child(4) {
+    animation-delay: 0.14s;
+  }
+
+  .stagger > *:nth-child(5) {
+    animation-delay: 0.18s;
+  }
+
+  .stagger > *:nth-child(6) {
+    animation-delay: 0.22s;
+  }
+
+  /* 按钮/卡片按下时的“果冻”回弹 */
+  .tap {
+    transition:
+      transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+      box-shadow 0.2s ease,
+      background-color 0.2s ease;
+  }
+
+  .tap:active {
+    transform: scale(0.96);
+  }
+
+  .lift {
+    transition:
+      transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.24s ease;
+  }
+
+  @media (hover: hover) {
+    .lift:hover {
+      transform: translateY(-2px);
+      box-shadow:
+        0 22px 44px -28px hsl(24 65% 30% / 0.55),
+        0 3px 10px -6px hsl(24 65% 30% / 0.2),
+        inset 0 1px 0 hsl(0 0% 100% / 0.9);
+    }
+  }
+
+  .num-shimmer {
+    background: linear-gradient(
+      100deg,
+      hsl(25 80% 46%) 20%,
+      hsl(32 100% 62%) 40%,
+      hsl(25 80% 46%) 60%
+    );
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer 5s linear infinite;
+  }
+
+  .safe-top {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .app-bottom-nav {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 22px);
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  .rise,
+  .pop,
+  .float-soft,
+  .stagger > *,
+  .num-shimmer {
+    animation: none !important;
+  }
+
+  .tap,
+  .lift {
+    transition: none;
+  }
+
+  .coin-action,
+  .coin-action__glow {
+    transition: none !important;
+  }
+
+  .coin-action--lg.coin-action--selected {
+    transform: none;
+  }
+
+  .coin-action--selected .coin-action__glow,
+  .coin-action--lg.coin-action--selected .coin-action__badge {
+    animation: none !important;
+  }
+}
+
+
+
+/* 公告条跑马灯：两份相同内容首尾相接，位移 50% 正好循环 */
+@keyframes puppy-announcement-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+.announcement-track {
+  display: inline-flex;
+  white-space: nowrap;
+  will-change: transform;
+  animation: puppy-announcement-scroll 22s linear infinite;
+}
+
+.announcement-track:hover,
+.announcement-track:active {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announcement-track {
+    animation: none;
+    white-space: normal;
+  }
+}
+
+/* Good Boy / Bad Boy：圆润可爱的拉丁字形，安卓 WebView 用系统 rounded 字体兜底 */
+.cute-font {
+  font-family: 'Baloo 2', 'sans-serif-rounded', 'Chalkboard SE', 'Comic Sans MS', 'PingFang SC', sans-serif;
+  letter-spacing: 0.01em;
+}
+
+@keyframes coin-pop-in {
+  0% { opacity: 0; transform: scale(0.6) rotate(-6deg); }
+  60% { opacity: 1; transform: scale(1.08) rotate(2deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+.coin-pop { animation: coin-pop-in 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.15) both; }
+
+@keyframes coin-rise-in {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.coin-rise { animation: coin-rise-in 0.5s 0.18s ease-out both; }
+
+@keyframes coin-float {
+  0% { transform: translateY(0) rotate(-6deg); opacity: 0.45; }
+  50% { transform: translateY(-18px) rotate(6deg); opacity: 0.8; }
+  100% { transform: translateY(0) rotate(-6deg); opacity: 0.45; }
+}
+.coin-float { animation: coin-float 3.2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .coin-pop, .coin-rise, .coin-float { animation: none !important; }
+}
+
+/* ---------- 加币 / 扣币按钮：硬币徽章 + 两种质感 ---------- */
+.coin-action {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 60px;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(3px, 1.8vw, 7px);
+  padding: 7px clamp(4px, 2vw, 8px);
+  border-radius: 18px;
+  border: 1.5px solid transparent;
+  transition:
+    transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.2s ease,
+    filter 0.2s ease,
+    opacity 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.coin-action:active {
+  transform: scale(0.965);
+}
+
+.coin-action__badge {
+  display: grid;
+  width: clamp(22px, 6.9vw, 27px);
+  height: clamp(22px, 6.9vw, 27px);
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+}
+
+.coin-action__badge svg {
+  width: clamp(12px, 4vw, 16px);
+  height: clamp(12px, 4vw, 16px);
+}
+
+.coin-action__text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.12;
+}
+
+.coin-action__title {
+  font-size: clamp(12.5px, 4vw, 15.5px);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.coin-action__hint {
+  margin-top: 2px;
+  font-size: clamp(8px, 2.45vw, 9.5px);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  opacity: 0.86;
+}
+
+/* Good Boy：暖橙实底，微微上浮 */
+.coin-action--good {
+  color: #fff;
+  border-color: hsl(28 90% 60% / 0.55);
+  background:
+    radial-gradient(120% 170% at 16% 0%, hsl(36 100% 76% / 0.9), transparent 56%),
+    linear-gradient(150deg, hsl(31 100% 63%) 0%, hsl(23 92% 54%) 58%, hsl(20 88% 49%) 100%);
+  box-shadow:
+    0 10px 20px -18px hsl(22 85% 38% / 0.8),
+    inset 0 1px 0 hsl(38 100% 94% / 0.7),
+    inset 0 -2px 6px hsl(18 80% 40% / 0.22);
+  text-shadow: 0 1px 1px hsl(20 80% 40% / 0.28);
+}
+
+.coin-action--good .coin-action__badge {
+  color: hsl(22 75% 38%);
+  border: 1px solid hsl(38 100% 96% / 0.75);
+  background: radial-gradient(circle at 32% 26%, hsl(40 100% 97%), hsl(38 100% 84%) 52%, hsl(30 95% 70%) 100%);
+  box-shadow:
+    0 2px 5px hsl(18 70% 35% / 0.28),
+    inset 0 1px 1px hsl(0 0% 100% / 0.9);
+}
+
+/* Bad Boy：雾蓝描边 + 轻微内凹，克制但同样醒目 */
+.coin-action--bad {
+  color: hsl(214 44% 34%);
+  border-color: hsl(210 34% 78%);
+  background: linear-gradient(160deg, hsl(210 45% 99%), hsl(212 40% 94%));
+  box-shadow:
+    inset 0 2px 5px hsl(214 40% 50% / 0.12),
+    0 1px 0 hsl(0 0% 100% / 0.95);
+}
+
+.coin-action--bad .coin-action__badge {
+  color: #fff;
+  border: 1px solid hsl(210 45% 98% / 0.55);
+  background: linear-gradient(160deg, hsl(208 38% 70%), hsl(214 36% 54%));
+  box-shadow:
+    inset 0 1px 1px hsl(0 0% 100% / 0.45),
+    0 2px 4px hsl(214 40% 35% / 0.25);
+}
+
+/* 液态玻璃版加扣币：底色保持纯色，玻璃层负责折射和高光 */
+.coin-action--glass.coin-action--good {
+  background: hsl(24 92% 53%);
+}
+
+.coin-action--glass.coin-action--bad {
+  background: hsl(210 42% 94%);
+}
+
+.coin-action--selected {
+  outline: none;
+}
+
+/* 选中态放在独立覆盖层：玻璃层就绪后会清掉宿主阴影，不能只靠 box-shadow */
+.coin-action__glow {
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.coin-action--good .coin-action__glow {
+  box-shadow:
+    0 0 0 2px hsl(28 100% 66% / 0.95),
+    0 0 22px 4px hsl(24 100% 56% / 0.42);
+}
+
+.coin-action--bad .coin-action__glow {
+  box-shadow:
+    0 0 0 2px hsl(211 52% 68% / 0.95),
+    0 0 22px 4px hsl(212 58% 56% / 0.34);
+}
+
+.coin-action--selected .coin-action__glow {
+  opacity: 1;
+  animation: coin-glow-in 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.coin-action--lg.coin-action--selected {
+  transform: translateY(-2px) scale(1.025);
+}
+
+.coin-action--lg.coin-action--selected:active {
+  transform: translateY(-1px) scale(0.985);
+}
+
+.coin-action--lg:not(.coin-action--selected) {
+  opacity: 0.82;
+}
+
+.coin-action--lg.coin-action--selected .coin-action__badge {
+  animation: coin-badge-pop 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes coin-glow-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes coin-badge-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.18) rotate(-4deg);
+  }
+  100% {
+    transform: scale(1) rotate(0);
+  }
+}
+
+/* 弹窗里的两个大卡片：竖排，硬币徽章在上 */
+.coin-action--lg {
+  flex-direction: column;
+  gap: 5px;
+  min-height: 106px;
+  padding: 11px 8px 12px;
+  border-radius: 22px;
+}
+
+.coin-action--lg .coin-action__badge {
+  width: 30px;
+  height: 30px;
+}
+
+.coin-action--lg .coin-action__text {
+  align-items: center;
+}
+
+.coin-action--lg .coin-action__title {
+  font-size: 19px;
+}
+
+.coin-action--lg .coin-action__hint {
+  font-size: 10.5px;
+}
+
+@media (hover: hover) {
+  .coin-action:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.02);
+  }
+  .coin-action:active {
+    transform: scale(0.965);
+  }
+  .coin-action--lg.coin-action--selected:hover {
+    transform: translateY(-2px) scale(1.025);
+  }
+}
+
+/* 加扣币弹窗：接近不透明的暖白底板，保证文字对比度 */
+.coin-dialog {
+  background: linear-gradient(160deg, hsl(0 0% 100% / 0.99), hsl(33 100% 98% / 0.975));
+  border: 1px solid hsl(30 55% 87%);
+  box-shadow:
+    0 30px 70px -30px hsl(24 60% 22% / 0.55),
+    inset 0 1px 0 hsl(0 0% 100% / 1);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+}
+
+/* Good Boy 成功时从按钮位置散开的彩纸 */
+.coin-confetti {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.coin-confetti__piece {
+  position: absolute;
+  width: var(--size);
+  height: calc(var(--size) * 0.55);
+  border-radius: 2px;
+  background: var(--confetti-color);
+  transform: translate3d(-50%, -50%, 0);
+  animation: coin-confetti-fly var(--duration) cubic-bezier(0.18, 0.7, 0.3, 1) var(--delay) forwards;
+}
+
+.coin-confetti__piece--paw {
+  width: auto;
+  height: auto;
+  background: none;
+  font-size: calc(var(--size) * 2.3);
+  line-height: 1;
+}
+
+@keyframes coin-confetti-fly {
+  0% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.4) rotate(0deg);
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--dx)), calc(-50% + var(--dy)), 0) scale(1)
+      rotate(var(--rot));
+  }
+}
+
+/* 小狗端 Good Boy 全屏动画里持续飘落的彩纸 */
+.celebration-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.celebration-confetti__piece {
+  position: absolute;
+  top: -10vh;
+  width: 8px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--confetti-color);
+  opacity: 0.9;
+  animation: celebration-fall var(--duration) linear var(--delay) infinite;
+}
+
+@keyframes celebration-fall {
+  from {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+  }
+  to {
+    transform: translate3d(var(--drift), 115vh, 0) rotate(var(--rot));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coin-confetti__piece,
+  .celebration-confetti__piece {
+    animation: none !important;
+    display: none;
+  }
+}
+
+/* 需要登录态拉取的图片占位：断网且没缓存时不让布局塌陷 */
+.media-placeholder {
+  display: inline-flex;
+  min-height: 72px;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background:
+    linear-gradient(110deg, hsl(30 45% 92%) 8%, hsl(30 55% 96%) 18%, hsl(30 45% 92%) 33%);
+  background-size: 220% 100%;
+  color: hsl(24 22% 48%);
+  font-size: 11px;
+  animation: media-placeholder-sheen 1.4s linear infinite;
+}
+
+.media-placeholder.is-failed {
+  animation: none;
+  background: hsl(30 30% 93%);
+}
+
+@keyframes media-placeholder-sheen {
+  to {
+    background-position-x: -220%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-placeholder {
+    animation: none;
+  }
+}
