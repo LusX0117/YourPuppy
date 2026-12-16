@@ -39,6 +39,10 @@ release/
 # 根目录这一份是给下载按钮用的发布 APK，单独保留
 !YourPuppy.apk
 ui-check/
+ui-test-*.png
+crop-*.png
+ui.xml
+window.xml
 
 # Logs
 npm-debug.log*

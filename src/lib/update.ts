@@ -14,8 +14,13 @@ export interface IUpdateInfo {
   required?: boolean;
 }
 
-/** 空白包的版本清单放在仓库根目录，Release 里放 APK。 */
-export const GITHUB_LATEST_URL = 'https://raw.githubusercontent.com/YiDiandianBL/YourPuppy/main/latest.json';
+/**
+ * 空白包从 GitHub 读取版本清单。
+ * 国内网络访问 raw.githubusercontent.com 经常被重置，所以走 api.github.com；
+ * 这个接口带 CORS 头，WebView 里可以直接 fetch。
+ */
+export const GITHUB_LATEST_API =
+  'https://api.github.com/repos/YiDiandianBL/YourPuppy/contents/latest.json?ref=main';
 
 /** 只有版本号更大才提示，避免同版本反复弹窗。 */
 export function pickUpdate(
@@ -32,11 +37,26 @@ type LatestManifest = IUpdateInfo & {
   apkUrl?: string;
 };
 
+async function fetchGithubManifest(): Promise<LatestManifest | null> {
+  const response = await fetch(`${GITHUB_LATEST_API}&t=${Date.now()}`, {
+    cache: 'no-store',
+    headers: { Accept: 'application/vnd.github+json' },
+  });
+  if (!response.ok) return null;
+  const payload = (await response.json()) as { content?: string; encoding?: string };
+  if (!payload.content) return null;
+
+  // contents 接口把文件内容放在 base64 里，解出来才是 latest.json。
+  const binary = atob(payload.content.replace(/\s/g, ''));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(bytes)) as LatestManifest;
+}
+
 async function fetchManifest(): Promise<{ base: string; latest: LatestManifest } | null> {
   if (IS_OPEN_SOURCE_BUILD) {
-    const response = await fetch(`${GITHUB_LATEST_URL}?t=${Date.now()}`, { cache: 'no-store' });
-    if (!response.ok) return null;
-    return { base: '', latest: (await response.json()) as LatestManifest };
+    const latest = await fetchGithubManifest();
+    if (!latest) return null;
+    return { base: '', latest };
   }
 
   const base = getApiBase();

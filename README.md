@@ -96,7 +96,7 @@ nano .env
 
 ```env
 APP_DOMAIN=你的域名
-ADMIN_PASSWORD=一串很长的随机密码
+ADMIN_PASSWORD=change-this-password
 ```
 
 生成随机密码可以用：
