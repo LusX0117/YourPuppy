@@ -26,13 +26,19 @@
 
 兑换券的票夹与检票动画（先亮商品名 → 撕下票根 → 盖上狗爪印）：
 
-| 小狗的票夹 | 检票：亮出商品名 | 检票：盖上爪印 |
+| 小狗的票夹 | 检票：亮出商品名 | 检票：撕下票根 |
 | --- | --- | --- |
-| <img src="docs/screenshots/ticket-wallet.png" width="240" alt="小狗的票夹"> | <img src="docs/screenshots/ticket-tear-name.png" width="240" alt="检票动画：亮出商品名"> | <img src="docs/screenshots/ticket-tear-stamp.png" width="240" alt="检票动画：盖上小狗爪印"> |
+| <img src="docs/screenshots/ticket-wallet.png" width="240" alt="小狗的票夹"> | <img src="docs/screenshots/ticket-tear-name.png" width="240" alt="检票动画：亮出商品名"> | <img src="docs/screenshots/ticket-tear-pull.png" width="240" alt="检票动画：撕下票根"> |
 
-第一次打开时需要填写服务器：
+| 检票：盖上爪印 |
+| --- |
+| <img src="docs/screenshots/ticket-tear-stamp.png" width="240" alt="检票动画：盖上小狗爪印"> |
 
-<img src="docs/screenshots/connect-server.png" width="320" alt="连接服务器">
+第一次打开时需要填写服务器，登录页也可以随时重新配置：
+
+| 第一次打开：连接你的服务器 | 登录页：重新配置服务器 |
+| --- | --- |
+| <img src="docs/screenshots/connect-server.png" width="280" alt="连接服务器"> | <img src="docs/screenshots/login-reset-server.png" width="280" alt="登录页重新配置服务器"> |
 
 ## 功能
 
