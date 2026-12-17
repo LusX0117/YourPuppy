@@ -27,6 +27,12 @@ afterEach(() => {
   cleanup();
 });
 
+function openMessageActions(text: string) {
+  const bubble = screen.getByText(text, { selector: 'p' }).closest('[id^="message-"]');
+  if (!bubble) throw new Error(`找不到消息容器：${text}`);
+  fireEvent.contextMenu(bubble);
+}
+
 describe('小狗端会话列表', () => {
   it('能看到团体频道和与主人的私聊两个入口', async () => {
     const owner = await seedOwner();
@@ -110,13 +116,14 @@ describe('收发消息', () => {
     fireEvent.click(await screen.findByRole('button', { name: /橘猫/ }));
 
     expect(await screen.findByText('今天想吃什么')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '引用' }));
+    openMessageActions('今天想吃什么');
+    fireEvent.click(await screen.findByRole('button', { name: '引用这条消息' }));
     expect(await screen.findByPlaceholderText('回复 橘猫…')).toBeTruthy();
     expect(screen.getByText('回复 橘猫')).toBeTruthy();
 
     const textarea = screen.getByPlaceholderText('回复 橘猫…') as HTMLTextAreaElement;
     fireEvent.change(textarea, { target: { value: '想吃罐头' } });
-    fireEvent.click(screen.getByRole('button', { name: /发送/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /发送/ }));
 
     await waitFor(() => {
       expect(textarea.value).toBe('');
@@ -146,8 +153,28 @@ describe('收发消息', () => {
   });
 });
 
-describe('删除消息', () => {
-  it('主人可以删掉团体内小狗发的内容', async () => {
+describe('消息操作', () => {
+  it('举报时会带上消息发送者', async () => {
+    const owner = await seedOwner();
+    const puppy = await seedPuppy();
+    await bindPuppy(owner, puppy);
+    const dm = await ensureDmConversation(owner.id, puppy.id);
+    await sendMessage(dm.id, owner.id, '主人说的话', []);
+
+    setSession(puppy.id);
+    renderAt('/puppy/chat');
+    fireEvent.click(await screen.findByRole('button', { name: /橘猫/ }));
+
+    expect(await screen.findByText('主人说的话')).toBeTruthy();
+    openMessageActions('主人说的话');
+    fireEvent.click(await screen.findByRole('button', { name: '举报' }));
+
+    expect(await screen.findByText('举报用户')).toBeTruthy();
+    expect(screen.getByText('对象：橘猫')).toBeTruthy();
+  });
+});
+
+describe('删除消息', () => {  it('主人可以删掉团体内小狗发的内容', async () => {
     const owner = await seedOwner();
     const puppy = await seedPuppy();
     await bindPuppy(owner, puppy);
@@ -159,7 +186,8 @@ describe('删除消息', () => {
     fireEvent.click(await screen.findByRole('button', { name: /小柴/ }));
 
     expect(await screen.findByText('说错话了')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '删除' }));
+    openMessageActions('说错话了');
+    fireEvent.click(await screen.findByRole('button', { name: '删除这条消息' }));
     fireEvent.click(screen.getByRole('button', { name: '确认删除' }));
 
     expect(await screen.findByText('该消息已删除')).toBeTruthy();
@@ -177,7 +205,9 @@ describe('删除消息', () => {
     fireEvent.click(await screen.findByRole('button', { name: /橘猫/ }));
 
     expect(await screen.findByText('主人说的话')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '删除' })).toBeNull();
+    openMessageActions('主人说的话');
+    expect(await screen.findByText('消息操作')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '删除这条消息' })).toBeNull();
   });
 });
 
@@ -241,8 +271,11 @@ describe('会话排序', () => {
     setSession(owner.id);
     renderAt('/owner/chat');
 
-    const buttons = await screen.findAllByRole('button');
-    const chatButtons = buttons.filter((button) => button.textContent?.includes('最近消息'));
+    expect(await screen.findByText(/最近消息/)).toBeTruthy();
+    const chatButtons = screen
+      .getAllByRole('button')
+      .filter((button) => button.textContent?.includes('小柴'));
+    expect(chatButtons[0]).toBeTruthy();
     expect(chatButtons[0].textContent).toContain('小柴');
   });
 });

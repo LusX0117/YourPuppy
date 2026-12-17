@@ -123,8 +123,15 @@ export interface IItem {
   expiresAt: string;
   price: number;
   status: 'active' | 'removed';
+  /** null 表示不限库存；0 表示已售罄 */
+  stock: number | null;
+  /** null 表示每人不限兑换次数 */
+  perPuppyLimit: number | null;
+  soldOut?: boolean;
   createdAt: string;
 }
+
+export type RedemptionStatus = 'pending' | 'used' | 'cancelled';
 
 export interface IRedemption {
   id: string;
@@ -136,6 +143,12 @@ export interface IRedemption {
   /** 快照，便于主人端直接展示 */
   puppyNickname: string;
   ownerId: string;
+  ownerNickname: string;
+  status: RedemptionStatus;
+  usedAt: string;
+  usedBy: string;
+  cancelledAt: string;
+  cancelledBy: string;
   redeemedAt: string;
 }
 
@@ -174,6 +187,8 @@ export interface IMessage {
   imageThumbs?: string[];
   /** 引用的消息快照；没有引用时为 null */
   replyTo?: IMessageReply | null;
+  /** 客户端生成的幂等标识；历史消息为空 */
+  clientId?: string;
   createdAt: string;
   deleted: boolean;
 }

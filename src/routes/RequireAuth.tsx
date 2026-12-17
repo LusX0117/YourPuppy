@@ -1,6 +1,7 @@
 import { Navigate, Outlet } from 'react-router-dom';
 import { useAuth } from '@/contexts/auth-context';
 import LoadingScreen from '@/components/common/LoadingScreen';
+import OutboxFlusher from '@/components/chat/OutboxFlusher';
 
 interface RequireAuthProps {
   /** 注销冷静期页面需要允许已提交注销的账号进入 */
@@ -16,5 +17,10 @@ export default function RequireAuth({ allowDeleting = false }: RequireAuthProps)
     return <Navigate to="/restore-account" replace />;
   }
 
-  return <Outlet />;
+  return (
+    <>
+      <OutboxFlusher />
+      <Outlet />
+    </>
+  );
 }

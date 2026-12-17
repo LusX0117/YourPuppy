@@ -297,6 +297,94 @@ describe('商店', () => {
 
     const records = await request('GET', '/api/redemptions', { token: owner.token });
     assert.equal(records.data.redemptions.length, 1);
+    assert.equal(records.data.redemptions[0].status, 'pending');
+    assert.equal(records.data.redemptions[0].ownerNickname.length > 0, true);
+  });
+
+  it('主人确认使用后变已使用，不能重复使用或取消', async () => {
+    const { owner, puppy, item } = await shopFixture();
+    const bought = await request('POST', `/api/items/${item.id}/purchase`, { token: puppy.token });
+    const id = bought.data.redemption.id;
+
+    const puppyTry = await request('POST', `/api/redemptions/${id}/use`, { token: puppy.token });
+    assert.equal(puppyTry.status, 403);
+
+    const used = await request('POST', `/api/redemptions/${id}/use`, { token: owner.token });
+    assert.equal(used.status, 200);
+    assert.equal(used.data.redemption.status, 'used');
+    assert.equal(Boolean(used.data.redemption.usedAt), true);
+
+    const again = await request('POST', `/api/redemptions/${id}/use`, { token: owner.token });
+    assert.equal(again.status, 400);
+    const cancel = await request('POST', `/api/redemptions/${id}/cancel`, { token: owner.token });
+    assert.equal(cancel.status, 400);
+
+    const account = await request('GET', `/api/puppies/${puppy.user.id}/coins`, { token: owner.token });
+    assert.equal(account.data.account.balance, 20);
+  });
+
+  it('主人取消待使用票会全额退币，且只能取消一次', async () => {
+    const { owner, puppy, item } = await shopFixture();
+    const bought = await request('POST', `/api/items/${item.id}/purchase`, { token: puppy.token });
+    const id = bought.data.redemption.id;
+
+    const cancelled = await request('POST', `/api/redemptions/${id}/cancel`, { token: owner.token });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.data.redemption.status, 'cancelled');
+    assert.equal(cancelled.data.balance, 50);
+
+    const again = await request('POST', `/api/redemptions/${id}/cancel`, { token: owner.token });
+    assert.equal(again.status, 400);
+    const use = await request('POST', `/api/redemptions/${id}/use`, { token: owner.token });
+    assert.equal(use.status, 400);
+
+    const account = await request('GET', `/api/puppies/${puppy.user.id}/coins`, { token: owner.token });
+    assert.equal(account.data.account.balance, 50);
+  });
+
+  it('库存为 0 后显示售罄，取消会恢复库存', async () => {
+    const { owner, puppy } = await shopFixture();
+    const created = await request('POST', '/api/items', {
+      token: owner.token,
+      body: { name: '限量骨头', price: 10, expiresAt: '2099-12-31', stock: 1 },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.item.stock, 1);
+    const item = created.data.item;
+
+    const first = await request('POST', `/api/items/${item.id}/purchase`, { token: puppy.token });
+    assert.equal(first.status, 200);
+    const store = await request('GET', '/api/store', { token: puppy.token });
+    assert.equal(store.data.items.find((row) => row.id === item.id).soldOut, true);
+
+    const second = await request('POST', `/api/items/${item.id}/purchase`, { token: puppy.token });
+    assert.equal(second.status, 400);
+    assert.match(second.data.message, /售罄/);
+
+    await request('POST', `/api/redemptions/${first.data.redemption.id}/cancel`, { token: owner.token });
+    const after = await request('GET', '/api/store', { token: puppy.token });
+    const restored = after.data.items.find((row) => row.id === item.id);
+    assert.equal(restored.stock, 1);
+    assert.equal(restored.soldOut, false);
+  });
+
+  it('每人限兑按待使用和已使用计算，取消后释放名额', async () => {
+    const { owner, puppy } = await shopFixture();
+    const created = await request('POST', '/api/items', {
+      token: owner.token,
+      body: { name: '每日摸摸', price: 10, expiresAt: '2099-12-31', perPuppyLimit: 1 },
+    });
+    const item = created.data.item;
+
+    const first = await request('POST', `/api/items/${item.id}/purchase`, { token: puppy.token });
+    assert.equal(first.status, 200);
+    const second = await request('POST', `/api/items/${item.id}/purchase`, { token: puppy.token });
+    assert.equal(second.status, 400);
+    assert.match(second.data.message, /最多兑换 1 次/);
+
+    await request('POST', `/api/redemptions/${first.data.redemption.id}/cancel`, { token: owner.token });
+    const third = await request('POST', `/api/items/${item.id}/purchase`, { token: puppy.token });
+    assert.equal(third.status, 200);
   });
 
   it('余额不足不能兑换', async () => {
@@ -320,6 +408,55 @@ describe('商店', () => {
     });
     assert.equal(status, 400);
     assert.match(data.message, /下架/);
+  });
+
+  it('主人可以修改名称、价格和有效期', async () => {
+    const { owner, item } = await shopFixture();
+    const updated = await request('PATCH', `/api/items/${item.id}`, {
+      token: owner.token,
+      body: { name: '一起散步', price: 12, expiresAt: '2099-06-30' },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data.item.name, '一起散步');
+    assert.equal(updated.data.item.price, 12);
+    assert.equal(updated.data.item.expiresAt, '2099-06-30');
+    assert.equal(updated.data.item.status, 'active');
+
+    const list = await request('GET', '/api/items', { token: owner.token });
+    assert.equal(list.data.items[0].name, '一起散步');
+  });
+
+  it('删除物品后兑换历史保留，且不能再兑换', async () => {
+    const { owner, puppy, item } = await shopFixture();
+    const bought = await request('POST', `/api/items/${item.id}/purchase`, { token: puppy.token });
+    assert.equal(bought.status, 200);
+
+    const removed = await request('DELETE', `/api/items/${item.id}`, { token: owner.token });
+    assert.equal(removed.status, 200);
+    assert.equal(removed.data.ok, true);
+
+    const list = await request('GET', '/api/items', { token: owner.token });
+    assert.equal(list.data.items.length, 0);
+
+    const records = await request('GET', '/api/redemptions', { token: owner.token });
+    assert.equal(records.data.redemptions.length, 1);
+    assert.equal(records.data.redemptions[0].itemName, '看电影');
+    assert.equal(records.data.redemptions[0].price, 30);
+
+    const again = await request('POST', `/api/items/${item.id}/purchase`, { token: puppy.token });
+    assert.equal(again.status, 404);
+  });
+
+  it('不能编辑或删除别人的物品', async () => {
+    const { item } = await shopFixture();
+    const other = await register('owner');
+    const edited = await request('PATCH', `/api/items/${item.id}`, {
+      token: other.token,
+      body: { name: '不该改' },
+    });
+    assert.equal(edited.status, 403);
+    const removed = await request('DELETE', `/api/items/${item.id}`, { token: other.token });
+    assert.equal(removed.status, 403);
   });
 });
 
@@ -374,6 +511,76 @@ describe('状态与消息', () => {
       token: owner.token,
     });
     assert.equal(afterDelete.data.messages[0].deleted, true);
+  });
+
+  it('消息支持游标分页，旧客户端不带 limit 仍拿到全部', async () => {
+    const owner = await register('owner');
+    const puppy = await register('puppy');
+    await bind(owner, puppy);
+    const conversations = await request('GET', '/api/conversations', { token: owner.token });
+    const dm = conversations.data.views.find((row) => row.conversation.type === 'dm').conversation;
+
+    for (let index = 1; index <= 6; index += 1) {
+      const sent = await request('POST', `/api/conversations/${dm.id}/messages`, {
+        token: puppy.token,
+        body: { text: `第${index}条`, images: [] },
+      });
+      assert.equal(sent.status, 201, JSON.stringify(sent.data));
+    }
+
+    const all = await request('GET', `/api/conversations/${dm.id}/messages`, { token: owner.token });
+    assert.equal(all.data.messages.length, 6);
+    assert.equal(all.data.hasMore, false);
+
+    const latest = await request('GET', `/api/conversations/${dm.id}/messages?limit=2`, {
+      token: owner.token,
+    });
+    assert.equal(latest.status, 200, JSON.stringify(latest.data));
+    assert.deepEqual(latest.data.messages.map((row) => row.text), ['第5条', '第6条']);
+    assert.equal(latest.data.hasMore, true);
+
+    const older = await request(
+      'GET',
+      `/api/conversations/${dm.id}/messages?limit=2&before=${encodeURIComponent(latest.data.nextBefore)}`,
+      { token: owner.token },
+    );
+    assert.equal(older.status, 200, JSON.stringify(older.data));
+    assert.deepEqual(older.data.messages.map((row) => row.text), ['第3条', '第4条']);
+    assert.equal(older.data.hasMore, true);
+
+    const newestOnly = await request(
+      'GET',
+      `/api/conversations/${dm.id}/messages?limit=2&after=${encodeURIComponent(older.data.nextAfter)}`,
+      { token: owner.token },
+    );
+    assert.equal(newestOnly.status, 200, JSON.stringify(newestOnly.data));
+    assert.deepEqual(newestOnly.data.messages.map((row) => row.text), ['第5条', '第6条']);
+    assert.equal(newestOnly.data.hasMore, false);
+  });
+
+  it('相同 clientId 重试不会写出重复消息', async () => {
+    const owner = await register('owner');
+    const puppy = await register('puppy');
+    await bind(owner, puppy);
+    const conversations = await request('GET', '/api/conversations', { token: owner.token });
+    const dm = conversations.data.views.find((row) => row.conversation.type === 'dm').conversation;
+
+    const first = await request('POST', `/api/conversations/${dm.id}/messages`, {
+      token: puppy.token,
+      body: { text: '排队消息', images: [], clientId: 'client_retry_1' },
+    });
+    assert.equal(first.status, 201, JSON.stringify(first.data));
+
+    const retry = await request('POST', `/api/conversations/${dm.id}/messages`, {
+      token: puppy.token,
+      body: { text: '排队消息', images: [], clientId: 'client_retry_1' },
+    });
+    assert.equal(retry.status, 200, JSON.stringify(retry.data));
+    assert.equal(retry.data.message.id, first.data.message.id);
+    assert.equal(retry.data.message.clientId, 'client_retry_1');
+
+    const list = await request('GET', `/api/conversations/${dm.id}/messages`, { token: owner.token });
+    assert.equal(list.data.messages.length, 1);
   });
 
   it('引用消息会保存快照，原消息删除后仍能显示引用', async () => {

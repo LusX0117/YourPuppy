@@ -63,7 +63,9 @@ export default function BuyDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>兑换「{item.name}」</DialogTitle>
-          <DialogDescription>兑换后会立即扣除 puppy 币，记录会保存下来。</DialogDescription>
+          <DialogDescription>
+            兑换后会先得到一张「待使用」的票，等主人确认使用后生效；主人取消会全额退币。
+          </DialogDescription>
         </DialogHeader>
 
         <dl className="space-y-2 rounded-xl border border-border bg-secondary/40 p-3 text-sm">

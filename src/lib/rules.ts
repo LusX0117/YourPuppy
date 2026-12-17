@@ -22,6 +22,10 @@ export interface IItemInput {
   name: string;
   expiresAt: string;
   price: string;
+  /** 空字符串表示不限库存 */
+  stock: string;
+  /** 空字符串表示每人不限兑换 */
+  perPuppyLimit: string;
 }
 
 export type ItemErrors = Partial<Record<keyof IItemInput, string>>;
@@ -95,7 +99,11 @@ export function validateRegister(input: IRegisterInput, now: Date = new Date()):
   return errors;
 }
 
-export function validateItem(input: IItemInput, today: string): ItemErrors {
+export function validateItem(
+  input: IItemInput,
+  today: string,
+  options: { allowPastExpiry?: boolean } = {},
+): ItemErrors {
   const errors: ItemErrors = {};
   const name = input.name.trim();
   if (!name) {
@@ -108,7 +116,7 @@ export function validateItem(input: IItemInput, today: string): ItemErrors {
     errors.expiresAt = '请选择有效期';
   } else if (!DATE_PATTERN.test(input.expiresAt)) {
     errors.expiresAt = '有效期格式不正确';
-  } else if (isPastDay(input.expiresAt, today)) {
+  } else if (!options.allowPastExpiry && isPastDay(input.expiresAt, today)) {
     errors.expiresAt = '有效期不能早于今天';
   }
 
@@ -117,6 +125,20 @@ export function validateItem(input: IItemInput, today: string): ItemErrors {
     errors.price = '请填写所需 puppy 币';
   } else if (!Number.isInteger(price) || price <= 0) {
     errors.price = '价格需为正整数';
+  }
+
+  const stock = input.stock.trim();
+  if (stock) {
+    const n = Number(stock);
+    if (!Number.isInteger(n) || n < 0) errors.stock = '库存需为 0 或正整数';
+    else if (n > 99999) errors.stock = '库存最多 99999';
+  }
+
+  const limit = input.perPuppyLimit.trim();
+  if (limit) {
+    const n = Number(limit);
+    if (!Number.isInteger(n) || n <= 0) errors.perPuppyLimit = '每人限兑需为正整数';
+    else if (n > 999) errors.perPuppyLimit = '每人限兑最多 999 次';
   }
 
   return errors;
@@ -128,16 +150,33 @@ export function itemDisplayStatus(item: IItem, today: string): 'active' | 'expir
   return 'active';
 }
 
+export function isSoldOut(item: IItem): boolean {
+  return item.stock !== null && item.stock !== undefined && item.stock <= 0;
+}
+
 export interface IBuyCheck {
   ok: boolean;
-  reason?: 'removed' | 'expired' | 'insufficient';
+  reason?: 'removed' | 'expired' | 'insufficient' | 'sold-out' | 'limit';
   shortage?: number;
 }
 
-export function canBuy(item: IItem, balance: number, today: string): IBuyCheck {
+export function canBuy(
+  item: IItem,
+  balance: number,
+  today: string,
+  options: { ownedCount?: number } = {},
+): IBuyCheck {
   const status = itemDisplayStatus(item, today);
   if (status === 'removed') return { ok: false, reason: 'removed' };
   if (status === 'expired') return { ok: false, reason: 'expired' };
+  if (isSoldOut(item)) return { ok: false, reason: 'sold-out' };
+  if (
+    item.perPuppyLimit !== null
+    && item.perPuppyLimit !== undefined
+    && (options.ownedCount ?? 0) >= item.perPuppyLimit
+  ) {
+    return { ok: false, reason: 'limit' };
+  }
   if (balance < item.price) return { ok: false, reason: 'insufficient', shortage: item.price - balance };
   return { ok: true };
 }

@@ -3,10 +3,21 @@
 @import "./tailwind-theme.css";
 @import "./typography.css";
 
+/* 小赖字体（SIL OFL 1.1）子集：只打包 App 实际用到的字，缺字自动回退系统字体。 */
+@font-face {
+  font-family: 'Xiaolai Cute';
+  src: url('/fonts/xiaolai-cute.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
+    overscroll-behavior-y: none;
+    touch-action: manipulation;
   }
 
   body {
@@ -15,6 +26,20 @@
     background-image:
       linear-gradient(180deg, #fff8f0 0%, #fceddd 46%, #f8e5d0 100%);
     background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  input,
+  textarea,
+  [contenteditable='true'],
+  [data-selectable='true'] {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
   }
 
   #root {
@@ -348,10 +373,21 @@
   }
 }
 
-/* Good Boy / Bad Boy：圆润可爱的拉丁字形，安卓 WebView 用系统 rounded 字体兜底 */
-.cute-font {
-  font-family: 'Baloo 2', 'sans-serif-rounded', 'Chalkboard SE', 'Comic Sans MS', 'PingFang SC', sans-serif;
+/* 展示层：标题、按钮、标签、导航用可爱手写体；正文、表单、聊天气泡保持系统字体。 */
+.cute-font,
+h1,
+h2,
+button,
+[role='tab'],
+[data-cute] {
+  font-family: 'Xiaolai Cute', 'Baloo 2', 'sans-serif-rounded', 'Chalkboard SE', 'Comic Sans MS', 'PingFang SC', sans-serif;
   letter-spacing: 0.01em;
+}
+
+/* 票券数字要能一眼读清，数字仍用等宽的系统字体。 */
+.ticket-card .tabular-nums,
+.ticket-tear .tabular-nums {
+  font-family: var(--font-sans);
 }
 
 @keyframes coin-pop-in {
@@ -686,6 +722,563 @@
     display: none;
   }
 }
+
+/* ---------- 兑换票券 ---------- */
+.ticket-shell {
+  width: 100%;
+}
+
+.ticket-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 78px;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid hsl(28 62% 82%);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 1px 1px, hsl(28 55% 55% / 0.06) 1px, transparent 1.6px),
+    radial-gradient(120% 90% at 6% 0%, hsl(42 100% 99% / 0.98), transparent 58%),
+    linear-gradient(150deg, hsl(40 100% 99%) 0%, hsl(36 96% 96%) 55%, hsl(31 88% 92%) 100%);
+  background-size: 7px 7px, auto, auto;
+  box-shadow:
+    0 10px 22px -20px hsl(22 62% 30% / 0.55),
+    0 2px 4px -3px hsl(22 55% 35% / 0.2),
+    inset 0 1px 0 hsl(0 0% 100% / 0.95);
+}
+
+.ticket-card--muted {
+  filter: saturate(0.74);
+  opacity: 0.94;
+}
+
+.ticket-card__main {
+  position: relative;
+  min-width: 0;
+  padding: 11px 10px 10px 13px;
+}
+
+.ticket-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ticket-card__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-family: 'Xiaolai Cute', 'Baloo 2', 'sans-serif-rounded', 'PingFang SC', sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: hsl(24 48% 54%);
+}
+
+.ticket-card__title {
+  overflow: hidden;
+  margin-top: 3px;
+  font-family: 'Xiaolai Cute', 'Baloo 2', 'sans-serif-rounded', 'PingFang SC', sans-serif;
+  font-size: 16.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: hsl(22 55% 24%);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ticket-card__status {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid hsl(28 70% 80%);
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.03em;
+  color: hsl(24 60% 40%);
+  background: hsl(38 100% 97% / 0.86);
+  transform: rotate(-2deg);
+}
+
+.ticket-card__status--pending {
+  border-color: hsl(28 92% 70%);
+  color: hsl(24 88% 40%);
+  background: hsl(36 100% 94% / 0.92);
+}
+
+.ticket-card__status--used {
+  border-color: hsl(28 42% 72%);
+  color: hsl(24 38% 44%);
+}
+
+.ticket-card__status--cancelled {
+  border-color: hsl(210 16% 76%);
+  color: hsl(214 14% 50%);
+  background: hsl(210 24% 97% / 0.86);
+  transform: rotate(1deg);
+}
+
+.ticket-card__meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 10px;
+  margin-top: 6px;
+}
+
+.ticket-card__meta dt {
+  font-size: 8px;
+  line-height: 1.25;
+  color: hsl(25 28% 55%);
+}
+
+.ticket-card__meta dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: hsl(22 38% 31%);
+  font-variant-numeric: tabular-nums;
+}
+
+.ticket-card__hint {
+  margin-top: 5px;
+  overflow: hidden;
+  font-size: 9px;
+  line-height: 1.35;
+  color: hsl(26 30% 47%);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ticket-card__watermark {
+  position: absolute;
+  right: 7px;
+  bottom: 3px;
+  width: 40px;
+  height: 40px;
+  color: hsl(24 55% 45%);
+  opacity: 0.06;
+  transform: rotate(-12deg);
+  pointer-events: none;
+}
+
+/* 已使用的票面留下小狗爪印：不画外圈、不加文字，只保留爪印本身。 */
+.ticket-card__stamp {
+  position: absolute;
+  right: 9px;
+  bottom: 7px;
+  width: 42px;
+  height: 42px;
+  color: hsl(14 62% 42% / 0.5);
+  transform: rotate(-11deg);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+  fill: currentColor;
+  stroke: none;
+}
+
+/* 右侧窄票根：适合横向铺满，票夹一屏能看三四张。 */
+.ticket-card__stub {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 9px 5px 8px;
+  border-left: 1px dashed hsl(27 58% 68% / 0.9);
+  border-radius: 0 17px 17px 0;
+  background:
+    radial-gradient(circle at 1px 1px, hsl(28 52% 48% / 0.07) 1px, transparent 1.6px),
+    linear-gradient(160deg, hsl(37 100% 95%) 0%, hsl(31 96% 89%) 100%);
+  background-size: 6px 6px, auto;
+}
+
+.ticket-card__stub::before,
+.ticket-card__stub::after {
+  content: '';
+  position: absolute;
+  left: -6px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: hsl(35 46% 97%);
+  box-shadow: inset 0 1px 2px hsl(24 35% 55% / 0.18);
+}
+
+.ticket-card__stub::before {
+  top: -6px;
+}
+
+.ticket-card__stub::after {
+  bottom: -6px;
+}
+
+.ticket-card__stub-label {
+  font-family: 'Xiaolai Cute', 'Baloo 2', 'sans-serif-rounded', 'PingFang SC', sans-serif;
+  font-size: 7px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.08em;
+  color: hsl(24 38% 48%);
+  white-space: nowrap;
+}
+
+.ticket-card__stub-no {
+  font-size: 6.5px;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  color: hsl(24 28% 52% / 0.8);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ticket-card__price {
+  display: flex;
+  flex-shrink: 0;
+  align-items: baseline;
+  gap: 1px;
+  font-family: var(--font-sans);
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1;
+  color: hsl(22 76% 43%);
+}
+
+.ticket-card__price small {
+  font-family: 'Xiaolai Cute', 'Baloo 2', 'sans-serif-rounded', 'PingFang SC', sans-serif;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: hsl(24 42% 50%);
+}
+
+.ticket-card__barcode {
+  width: 34px;
+  height: 15px;
+  flex-shrink: 0;
+  border-radius: 1px;
+  opacity: 0.32;
+  background: repeating-linear-gradient(
+    90deg,
+    hsl(24 38% 28%) 0 1.5px,
+    transparent 1.5px 3.5px,
+    hsl(24 38% 28%) 3.5px 4.5px,
+    transparent 4.5px 7px,
+    hsl(24 38% 28%) 7px 9px,
+    transparent 9px 11px
+  );
+}
+
+.ticket-card__actions {
+  display: flex;
+  width: 100%;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+/* 撕票动画：先看票面，再沿右侧打孔线平滑撕下票根。 */
+/* 遮罩立即铺满，避免开头一瞬间和底下的票面文字叠在一起。 */
+.ticket-tear {
+  animation: none;
+}
+
+.ticket-tear__stage {
+  width: 100%;
+  max-width: 360px;
+  margin-inline: auto;
+  animation: ticket-stage-in 0.3s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+
+.ticket-tear__face {
+  position: relative;
+}
+
+.ticket-tear__ticket {
+  position: relative;
+  display: block;
+  overflow: visible;
+  min-height: 138px;
+  border: 1px solid hsl(28 62% 82%);
+  border-radius: 18px;
+  background:
+    radial-gradient(circle at 1px 1px, hsl(28 55% 55% / 0.06) 1px, transparent 1.6px),
+    radial-gradient(120% 90% at 6% 0%, hsl(42 100% 99% / 0.98), transparent 58%),
+    linear-gradient(150deg, hsl(40 100% 99%) 0%, hsl(36 96% 96%) 55%, hsl(31 88% 92%) 100%);
+  background-size: 7px 7px, auto, auto;
+  box-shadow:
+    0 18px 34px -24px hsl(22 62% 30% / 0.55),
+    inset 0 1px 0 hsl(0 0% 100% / 0.95);
+}
+
+/* 主票面铺满整张卡，右侧给票根和爪印留出 92px。 */
+.ticket-tear__ticket .ticket-card__main {
+  min-height: 138px;
+  border: 0;
+  border-radius: 18px;
+  padding: 10px 92px 10px 13px;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+  transform: none;
+}
+
+/* 检票第一拍：先把商品名放大亮出来，像余额数字那样弹一下。 */
+.ticket-tear__title {
+  position: relative;
+  isolation: isolate;
+  transform-origin: left center;
+  animation: ticket-name-pop 1s 0.04s cubic-bezier(0.22, 0.9, 0.2, 1) both;
+}
+
+.ticket-tear__title::before {
+  content: '';
+  position: absolute;
+  inset: -14px -18px -12px -14px;
+  z-index: -1;
+  border-radius: 999px;
+  background: radial-gradient(closest-side, hsl(36 100% 72% / 0.42), transparent 72%);
+  opacity: 0;
+  animation: ticket-name-halo 1s 0.04s ease-out both;
+  pointer-events: none;
+}
+
+.ticket-tear__title::after {
+  content: '';
+  position: absolute;
+  right: 2px;
+  bottom: -5px;
+  left: 0;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, hsl(24 82% 58%), hsl(38 96% 62%) 70%, transparent);
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: ticket-name-rule 0.42s 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* 名称亮完，票面信息再一起浮现。 */
+.ticket-tear__ticket .ticket-card__top {
+  animation: ticket-fade-up 0.3s 0.08s ease-out both;
+}
+
+.ticket-tear__ticket .ticket-card__meta {
+  animation: ticket-fade-up 0.32s 0.12s ease-out both;
+}
+
+.ticket-tear__ticket .ticket-card__hint {
+  animation: ticket-fade-up 0.32s 0.16s ease-out both;
+}
+
+/* 票根浮在票面右侧，撕掉后底下仍是完整票面，不会露出空白。 */
+.ticket-tear__stub {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  bottom: -1px;
+  width: 78px;
+  overflow: hidden;
+  border: 1px solid hsl(28 62% 82%);
+  border-left: 1px dashed hsl(27 58% 68% / 0.9);
+  border-radius: 0 18px 18px 0;
+  background:
+    radial-gradient(circle at 1px 1px, hsl(28 52% 48% / 0.07) 1px, transparent 1.6px),
+    linear-gradient(160deg, hsl(37 100% 95%) 0%, hsl(31 96% 89%) 100%);
+  background-size: 6px 6px, auto;
+  box-shadow: inset 7px 0 10px -10px hsl(22 50% 25% / 0.5);
+  animation: ticket-stub-tear 0.42s 1.06s cubic-bezier(0.32, 0.72, 0.3, 1) both;
+  transform-origin: left top;
+  will-change: transform, opacity;
+}
+
+/* 票根离开后留下的撕口，轻轻提醒这里刚刚被撕开。 */
+.ticket-tear__ticket::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  right: 77px;
+  bottom: 10px;
+  width: 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, hsl(24 45% 22% / 0.1), transparent);
+  opacity: 0;
+  animation: ticket-torn-edge 0.24s 1.06s ease-out both;
+  pointer-events: none;
+}
+
+.ticket-tear__stub::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 12px;
+  border-radius: 18px 0 0 18px;
+  background: linear-gradient(90deg, hsl(22 45% 22% / 0.16), transparent);
+  opacity: 0;
+  animation: ticket-stub-shadow 0.4s 1.06s ease-out both;
+}
+
+.ticket-tear__stub .ticket-card__stub {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.ticket-tear__stub .ticket-card__stub::before,
+.ticket-tear__stub .ticket-card__stub::after {
+  display: none;
+}
+
+/* 爪印盖在主票面，紧贴撕口左侧；票根飞走后它仍留在票上。 */
+.ticket-tear__stamp {
+  position: absolute;
+  right: 88px;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  width: 46px;
+  height: 46px;
+  align-items: center;
+  justify-content: center;
+  color: hsl(14 64% 42% / 0.76);
+  background: transparent;
+  mix-blend-mode: multiply;
+  opacity: 0;
+  transform: rotate(-11deg) scale(0.8);
+  animation: ticket-stamp-in 0.24s 1.5s cubic-bezier(0.2, 1.25, 0.4, 1) both;
+}
+
+.ticket-tear__paw {
+  width: 46px;
+  height: 46px;
+  fill: currentColor;
+  stroke: none;
+  opacity: 0.92;
+  filter: blur(0.15px);
+}
+
+.ticket-tear__hint {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: hsl(34 55% 96% / 0.92);
+  text-shadow: 0 1px 4px hsl(24 45% 15% / 0.35);
+  animation: ticket-tear-hint 1.9s 0.1s ease-out both;
+}
+
+/* 跳过只做提示，整块遮罩都可以点，不单独做成按钮。 */
+.ticket-tear__skip {
+  margin: 30px 0 0;
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: hsl(34 50% 96% / 0.58);
+  text-shadow: 0 1px 4px hsl(24 45% 15% / 0.32);
+  pointer-events: none;
+}
+
+@keyframes ticket-name-pop {
+  0% { opacity: 0; transform: translateY(2px) scale(0.86); letter-spacing: 0.06em; }
+  38% { opacity: 1; transform: translateY(0) scale(1.13); letter-spacing: 0.01em; text-shadow: 0 0 22px hsl(34 100% 62% / 0.5); }
+  72% { opacity: 1; transform: translateY(0) scale(1.01); text-shadow: 0 0 8px hsl(34 100% 62% / 0.18); }
+  100% { opacity: 1; transform: translateY(0) scale(1); letter-spacing: 0; text-shadow: 0 1px 0 hsl(0 0% 100% / 0.5); }
+}
+
+@keyframes ticket-name-halo {
+  0% { opacity: 0; transform: scale(0.7); }
+  38% { opacity: 1; transform: scale(1.05); }
+  100% { opacity: 0; transform: scale(1.25); }
+}
+
+@keyframes ticket-name-rule {
+  0% { transform: scaleX(0); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: scaleX(1); opacity: 1; }
+}
+
+@keyframes ticket-fade-up {
+  0% { opacity: 0; transform: translateY(4px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ticket-tear-mask-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ticket-stage-in {
+  0% { opacity: 0; transform: translateY(8px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ticket-stub-tear {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 1; }
+  12% { transform: translate3d(0, -1px, 0) rotate(-0.4deg); opacity: 1; }
+  55% { transform: translate3d(8px, 4px, 0) rotate(1.6deg); opacity: 0.96; }
+  100% { transform: translate3d(24px, 13px, 0) rotate(4.2deg); opacity: 0; }
+}
+
+@keyframes ticket-stub-shadow {
+  0% { opacity: 0; }
+  30% { opacity: 1; }
+  100% { opacity: 0.35; }
+}
+
+@keyframes ticket-stamp-in {
+  0% { opacity: 0; transform: rotate(-13deg) scale(0.72); }
+  62% { opacity: 0.88; transform: rotate(-9deg) scale(1.06); }
+  100% { opacity: 0.9; transform: rotate(-11deg) scale(1); }
+}
+
+@keyframes ticket-torn-edge {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes ticket-tear-hint {
+  0% { opacity: 0; }
+  10% { opacity: 1; }
+  84% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.ticket-tear--reduced .ticket-tear__ticket .ticket-card__main,
+.ticket-tear--reduced .ticket-tear__ticket .ticket-card__top,
+.ticket-tear--reduced .ticket-tear__ticket .ticket-card__meta,
+.ticket-tear--reduced .ticket-tear__title,
+.ticket-tear--reduced .ticket-tear__title::before,
+.ticket-tear--reduced .ticket-tear__title::after,
+.ticket-tear--reduced .ticket-tear__stub,
+.ticket-tear--reduced .ticket-tear__stamp,
+.ticket-tear--reduced .ticket-tear__hint {
+  animation-duration: 0.01ms;
+  animation-delay: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket-tear__ticket .ticket-card__main,
+  .ticket-tear__ticket .ticket-card__top,
+  .ticket-tear__ticket .ticket-card__meta,
+  .ticket-tear__title,
+  .ticket-tear__title::before,
+  .ticket-tear__title::after,
+  .ticket-tear__stub,
+  .ticket-tear__stamp,
+  .ticket-tear__hint {
+    animation-duration: 0.01ms;
+    animation-delay: 0ms;
+  }
+}
+
 
 /* 需要登录态拉取的图片占位：断网且没缓存时不让布局塌陷 */
 .media-placeholder {

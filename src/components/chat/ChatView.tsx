@@ -1,25 +1,51 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, ImageIcon, Quote, Send, ShieldOff, Trash2, Users, X } from 'lucide-react';
+import { ArrowLeft, ImageIcon, Quote, Send, ShieldOff, Users, X } from 'lucide-react';
 import ImagePicker from '@/components/common/ImagePicker';
 import ImageViewer from '@/components/common/ImageViewer';
 import MediaImage from '@/components/common/MediaImage';
 import EmptyState from '@/components/common/EmptyState';
+import MessageActionSheet from '@/components/chat/MessageActionSheet';
 import SafetyMenu from '@/components/safety/SafetyMenu';
 import { GlassLayer } from '@/components/liquid-glass/glass-layer';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { useMessages } from '@/hooks/useData';
 import { useNetworkStatus } from '@/hooks/useNetworkStatus';
-import { deleteMessage, sendMessage } from '@/lib/repo/chat';
+import { deleteMessage } from '@/lib/repo/chat';
+import {
+  enqueueOutbox,
+  listOutboxForConversation,
+  outboxToMessage,
+  removeOutbox,
+  updateOutbox,
+  type IOutboxItem,
+} from '@/lib/outbox';
+import { flushOutbox } from '@/lib/outbox-flush';
 import { unblockUser } from '@/lib/repo/safety';
 import { canModerate } from '@/lib/rules';
 import { formatDateTime } from '@/lib/time';
 import { useNotifications } from '@/contexts/notification-context';
-import type { IConversation, IMessage, IUser } from '@/lib/types';
+import type { IConversation, IMessage, IMessageReply, IUser } from '@/lib/types';
+
+type DisplayMessage = IMessage & {
+  outboxId?: string;
+  outboxStatus?: IOutboxItem['status'];
+  outboxError?: string;
+};
 
 interface ChatViewProps {
   conversation: IConversation;
@@ -89,13 +115,26 @@ export default function ChatView({
   onBack,
   onBlockChanged,
 }: ChatViewProps) {
-  const { messages, loading, reload } = useMessages(conversation.id);
+  const {
+    messages,
+    loading,
+    error: loadError,
+    hasMore,
+    loadingOlder,
+    loadOlder,
+    appendMessage,
+    markDeleted,
+    reload,
+  } = useMessages(conversation.id);
   const { markConversationRead, setActiveConversation } = useNotifications();
   const [text, setText] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [outbox, setOutbox] = useState<IOutboxItem[]>([]);
+  const [actionMessage, setActionMessage] = useState<IMessage | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<IMessage | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [unblocking, setUnblocking] = useState(false);
   const [viewer, setViewer] = useState<{ images: string[]; thumbs?: string[]; index: number } | null>(null);
   const [replyTo, setReplyTo] = useState<IMessage | null>(null);
@@ -103,7 +142,32 @@ export default function ChatView({
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
   const { online } = useNetworkStatus();
   const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const longPressTimer = useRef<number | null>(null);
+  const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
+  const suppressClick = useRef(false);
+  const nearBottom = useRef(true);
+
+  const refreshOutbox = useCallback(async () => {
+    const rows = await listOutboxForConversation(conversation.id, currentUser.id);
+    setOutbox(rows);
+  }, [conversation.id, currentUser.id]);
+
+  const displayMessages = useMemo<DisplayMessage[]>(() => {
+    const serverClientIds = new Set(messages.map((message) => message.clientId).filter(Boolean));
+    const pending = outbox
+      .filter((item) => !serverClientIds.has(item.id))
+      .map((item) => ({
+        ...outboxToMessage(item),
+        outboxId: item.id,
+        outboxStatus: item.status,
+        outboxError: item.lastError,
+      }));
+    return [...messages, ...pending].sort(
+      (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+    );
+  }, [messages, outbox]);
 
   // 键盘弹出时 visualViewport 会变矮；显式跟随它，避免输入框被键盘盖住。
   useEffect(() => {
@@ -136,31 +200,128 @@ export default function ChatView({
   }, [conversation.id, markConversationRead, setActiveConversation]);
 
   useEffect(() => {
+    nearBottom.current = true;
+  }, [conversation.id]);
+
+  // 安卓返回先关闭全屏聊天，而不是直接退回角色主页。
+  useEffect(() => {
+    const handleBack = (event: Event) => {
+      event.preventDefault();
+      onBack();
+    };
+    window.addEventListener('puppy:back', handleBack);
+    return () => window.removeEventListener('puppy:back', handleBack);
+  }, [onBack]);
+
+  useEffect(() => {
+    let alive = true;
+    const run = () => {
+      if (alive) void refreshOutbox();
+    };
+    queueMicrotask(run);
+    window.addEventListener('puppy:outbox-changed', run);
+    return () => {
+      alive = false;
+      window.removeEventListener('puppy:outbox-changed', run);
+    };
+  }, [refreshOutbox]);
+
+  useEffect(() => {
+    if (!online) return;
+    let cancelled = false;
+    void (async () => {
+      const sent = await flushOutbox(currentUser.id);
+      if (!cancelled) sent.forEach(appendMessage);
+      await refreshOutbox();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [online, currentUser.id, appendMessage, refreshOutbox]);
+
+  // 任何一处补发成功后都通知当前聊天页，避免多个补发任务抢跑导致消息短暂消失。
+  useEffect(() => {
+    const handleSent = (event: Event) => {
+      const message = (event as CustomEvent<IMessage>).detail;
+      if (message?.conversationId === conversation.id) appendMessage(message);
+    };
+    window.addEventListener('puppy:message-sent', handleSent);
+    return () => window.removeEventListener('puppy:message-sent', handleSent);
+  }, [appendMessage, conversation.id]);
+
+  useEffect(() => {
     if (loading) return;
     void markConversationRead(conversation.id);
-    bottomRef.current?.scrollIntoView({ block: 'end' });
   }, [conversation.id, loading, messages.length, markConversationRead]);
+
+  useEffect(() => {
+    if (loading || displayMessages.length === 0) return;
+    if (nearBottom.current) {
+      window.requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ block: 'end' }));
+    }
+  }, [displayMessages.length, loading]);
+
+  const handleScroll = () => {
+    const element = scrollRef.current;
+    if (!element) return;
+    nearBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+  };
+
+  const handleLoadOlder = async () => {
+    const element = scrollRef.current;
+    const previousHeight = element?.scrollHeight ?? 0;
+    const previousTop = element?.scrollTop ?? 0;
+    await loadOlder();
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (!element) return;
+        element.scrollTop = element.scrollHeight - previousHeight + previousTop;
+      });
+    });
+  };
 
   const handleSend = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!online) {
-      setError('离线状态只能查看，联网后再发送');
-      return;
-    }
     if (sending) return;
+    const content = text.trim();
+    if (!content && images.length === 0) return;
     setError('');
     setSending(true);
-    const result = await sendMessage(conversation.id, currentUser.id, text, images, replyTo?.id);
-    setSending(false);
-
-    if (result.ok === false) {
-      setError(result.message ?? '发送失败');
-      return;
+    try {
+      const replySnapshot: IMessageReply | null = replyTo
+        ? {
+            id: replyTo.id,
+            senderNickname: replyTo.senderNickname,
+            text: replyTo.text,
+            image: replyTo.images.length > 0,
+            thumb: replyTo.imageThumbs?.[0] ?? replyTo.images[0] ?? '',
+            deleted: false,
+          }
+        : null;
+      await enqueueOutbox({
+        conversationId: conversation.id,
+        senderId: currentUser.id,
+        senderNickname: currentUser.nickname,
+        senderAvatar: currentUser.avatar,
+        text: content,
+        images,
+        replyToId: replyTo?.id,
+        replyTo: replySnapshot,
+      });
+      setText('');
+      setImages([]);
+      setReplyTo(null);
+      await refreshOutbox();
+      if (online) {
+        const sent = await flushOutbox(currentUser.id);
+        sent.forEach(appendMessage);
+        await refreshOutbox();
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '消息没有排进发件箱');
+    } finally {
+      setSending(false);
     }
-    setText('');
-    setImages([]);
-    setReplyTo(null);
-    reload();
   };
 
   const startQuote = (message: IMessage) => {
@@ -168,6 +329,40 @@ export default function ChatView({
     setError('');
     setReplyTo(message);
   };
+
+  const clearLongPress = () => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+    longPressOrigin.current = null;
+  };
+
+  const beginLongPress = (message: IMessage, event: ReactPointerEvent<HTMLElement>) => {
+    if (message.deleted) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    clearLongPress();
+    longPressOrigin.current = { x: event.clientX, y: event.clientY };
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTimer.current = null;
+      suppressClick.current = true;
+      setActionMessage(message);
+      navigator.vibrate?.(12);
+      window.setTimeout(() => {
+        suppressClick.current = false;
+      }, 700);
+    }, 430);
+  };
+
+  const moveLongPress = (event: ReactPointerEvent<HTMLElement>) => {
+    const origin = longPressOrigin.current;
+    if (!origin) return;
+    if (Math.abs(event.clientX - origin.x) > 10 || Math.abs(event.clientY - origin.y) > 10) {
+      clearLongPress();
+    }
+  };
+
+  useEffect(() => () => clearLongPress(), []);
 
   const jumpToMessage = (messageId: string) => {
     const target = document.getElementById(`message-${messageId}`);
@@ -180,19 +375,46 @@ export default function ChatView({
     window.setTimeout(() => setHighlightId((current) => (current === messageId ? null : current)), 1400);
   };
 
-  const handleDelete = async (messageId: string) => {
-    if (confirmingId !== messageId) {
-      setConfirmingId(messageId);
-      return;
-    }
-    const result = await deleteMessage(messageId, currentUser.id);
-    setConfirmingId(null);
+  const handleDelete = (message: IMessage) => {
+    setDeleteTarget(message);
+  };
+
+  const canDeleteMessage = (message: IMessage) =>
+    !message.id.startsWith('local-') &&
+    !message.deleted &&
+    canModerate(
+      { id: currentUser.id, role: currentUser.role },
+      message.senderId,
+      conversation.ownerId,
+    );
+
+  const confirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    const result = await deleteMessage(deleteTarget.id, currentUser.id);
+    setDeleting(false);
     if (result.ok === false) {
       toast.error(result.message ?? '删除失败');
       return;
     }
+    markDeleted(deleteTarget.id);
+    setDeleteTarget(null);
     toast.success('已删除');
-    reload();
+  };
+
+  const handleRetryOutbox = async (id: string) => {
+    setError('');
+    await updateOutbox(id, { status: 'pending', lastError: '' });
+    if (online) {
+      const sent = await flushOutbox(currentUser.id);
+      sent.forEach(appendMessage);
+    }
+    await refreshOutbox();
+  };
+
+  const handleCancelOutbox = async (id: string) => {
+    await removeOutbox(id);
+    await refreshOutbox();
   };
 
   const handleUnblock = async () => {
@@ -303,25 +525,37 @@ export default function ChatView({
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-3">
-        {loading ? (
+      <div
+        ref={scrollRef}
+        onScroll={handleScroll}
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-3"
+      >
+        {loading && displayMessages.length === 0 ? (
           <p className="text-sm text-muted-foreground">加载中…</p>
-        ) : messages.length === 0 ? (
+        ) : displayMessages.length === 0 ? (
           <EmptyState
             icon={<Send className="h-5 w-5" aria-hidden="true" />}
-            title="还没有消息"
-            description="说点什么，让这里热闹起来。"
+            title={loadError ? '暂时连不上服务器' : '还没有消息'}
+            description={loadError || '说点什么，让这里热闹起来。'}
           />
         ) : (
-          messages.map((message) => {
-            const mine = message.senderId === currentUser.id;
-            const canDelete =
-              !message.deleted &&
-              canModerate(
-                { id: currentUser.id, role: currentUser.role },
-                message.senderId,
-                conversation.ownerId,
-              );
+          <>
+            {hasMore ? (
+              <div className="flex justify-center pb-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 rounded-full px-3 text-xs"
+                  disabled={loadingOlder}
+                  onClick={() => void handleLoadOlder()}
+                >
+                  {loadingOlder ? '加载中…' : '加载更早的消息'}
+                </Button>
+              </div>
+            ) : null}
+            {displayMessages.map((message) => {
+              const mine = message.senderId === currentUser.id;
 
             return (
               <div
@@ -330,6 +564,21 @@ export default function ChatView({
                 className={`scroll-mt-24 rounded-2xl transition-colors duration-500 ${
                   mine ? 'flex items-end justify-end gap-1.5' : 'flex items-end justify-start gap-1.5'
                 } ${highlightId === message.id ? 'bg-primary/10' : ''}`}
+                onPointerDown={(event) => beginLongPress(message, event)}
+                onPointerMove={moveLongPress}
+                onPointerUp={clearLongPress}
+                onPointerCancel={clearLongPress}
+                onContextMenu={(event) => {
+                  if (message.deleted) return;
+                  event.preventDefault();
+                  setActionMessage(message);
+                }}
+                onClickCapture={(event) => {
+                  if (!suppressClick.current) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  suppressClick.current = false;
+                }}
               >
                 {!mine ? (
                   message.senderAvatar ? (
@@ -354,8 +603,8 @@ export default function ChatView({
                   <div
                     className={
                       mine
-                        ? 'rounded-[18px] rounded-br-md bg-gradient-to-br from-[hsl(28_95%_62%)] to-[hsl(22_88%_54%)] px-3 py-2 text-primary-foreground shadow-[0_8px_18px_-10px_hsl(22_80%_45%/0.8)]'
-                        : 'rounded-[18px] rounded-bl-md border border-white/70 bg-white/85 px-3 py-2 text-foreground shadow-[0_6px_16px_-12px_hsl(25_40%_30%/0.5)]'
+                        ? 'select-none rounded-[18px] rounded-br-md bg-gradient-to-br from-[hsl(28_95%_62%)] to-[hsl(22_88%_54%)] px-3 py-2 text-primary-foreground shadow-[0_8px_18px_-10px_hsl(22_80%_45%/0.8)]'
+                        : 'select-none rounded-[18px] rounded-bl-md border border-white/70 bg-white/85 px-3 py-2 text-foreground shadow-[0_6px_16px_-12px_hsl(25_40%_30%/0.5)]'
                     }
                   >
                     {message.replyTo ? (
@@ -366,7 +615,7 @@ export default function ChatView({
                     ) : (
                       <>
                         {message.text ? (
-                          <p className="whitespace-pre-wrap break-words text-[14.5px] leading-relaxed">
+                          <p className="whitespace-pre-wrap break-words text-[14.5px] leading-relaxed font-sans">
                             {message.text}
                           </p>
                         ) : null}
@@ -398,46 +647,46 @@ export default function ChatView({
                     <span className="text-[10px] text-muted-foreground">
                       {formatDateTime(message.createdAt)}
                     </span>
-                    {!message.deleted ? (
+                    {message.outboxStatus ? (
+                      <span
+                        className={
+                          message.outboxStatus === 'failed'
+                            ? 'text-[10px] text-destructive'
+                            : 'text-[10px] text-muted-foreground'
+                        }
+                        title={message.outboxError || undefined}
+                      >
+                        {message.outboxStatus === 'failed'
+                          ? '发送失败'
+                          : message.outboxStatus === 'sending'
+                            ? '发送中…'
+                            : '等待发送'}
+                      </span>
+                    ) : null}
+                    {message.outboxStatus === 'failed' && message.outboxId ? (
+                      <button
+                        type="button"
+                        className="text-[10px] text-primary underline"
+                        onClick={() => void handleRetryOutbox(message.outboxId as string)}
+                      >
+                        重试
+                      </button>
+                    ) : null}
+                    {message.outboxId ? (
                       <button
                         type="button"
                         className="text-[10px] text-muted-foreground underline"
-                        onClick={() => startQuote(message)}
+                        onClick={() => void handleCancelOutbox(message.outboxId as string)}
                       >
-                        引用
+                        取消
                       </button>
-                    ) : null}
-                    {canDelete ? (
-                      <button
-                        type="button"
-                        className="text-[10px] text-muted-foreground underline"
-                        onClick={() => handleDelete(message.id)}
-                      >
-                        {confirmingId === message.id ? '确认删除' : '删除'}
-                      </button>
-                    ) : null}
-                    {!mine && !message.deleted ? (
-                      <SafetyMenu
-                        reportTarget={{
-                          type: 'user',
-                          id: message.senderId,
-                          label: message.senderNickname,
-                        }}
-                        blockUserId={message.senderId}
-                        blockNickname={message.senderNickname}
-                        onBlocked={() => {
-                          reload();
-                          onBlockChanged?.();
-                        }}
-                        triggerClassName="flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
-                        label={`管理 ${message.senderNickname} 的消息`}
-                      />
                     ) : null}
                   </div>
                 </div>
               </div>
             );
-          })
+            })}
+          </>
         )}
         <div ref={bottomRef} />
       </div>
@@ -446,7 +695,8 @@ export default function ChatView({
         <form
           onSubmit={handleSend}
           data-glass-host=""
-          className="safe-bottom glass-bar shrink-0 border-t border-white/60 px-2.5 pb-2 pt-2"
+          className="glass-bar shrink-0 border-t border-white/60 px-2.5 pt-2"
+          style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)' }}
         >
           <GlassLayer
             material="clear"
@@ -474,7 +724,7 @@ export default function ChatView({
               mirror: 0,
             }}
           />
-          <ImagePicker images={images} onChange={setImages} disabled={sending || !online} />
+          <ImagePicker images={images} onChange={setImages} disabled={sending} />
           {replyTo ? (
             <div className="mt-1 flex items-center gap-2 rounded-xl bg-white/70 px-2.5 py-1.5">
               <Quote className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
@@ -514,11 +764,10 @@ export default function ChatView({
                   ? `回复 ${replyTo.senderNickname}…`
                   : online
                     ? '说点什么…'
-                    : '离线状态只能查看，草稿会保留'
+                    : '当前离线，发送后会排队'
               }
               maxLength={2000}
               rows={1}
-              readOnly={!online}
               className="max-h-28 min-h-10 flex-1 resize-none rounded-2xl bg-white/80"
             />
             <Button
@@ -526,18 +775,64 @@ export default function ChatView({
               size="icon"
               aria-label="发送"
               className="h-10 w-10 shrink-0 rounded-full"
-              disabled={!online || sending || (!text.trim() && images.length === 0)}
+              disabled={sending || (!text.trim() && images.length === 0)}
             >
               <Send className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
           {error ? <p className="mt-1 text-sm text-destructive">{error}</p> : null}
-          <p className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground">
-            <Trash2 className="h-2.5 w-2.5" aria-hidden="true" />
-            点「删除」再点「确认删除」即可撤回。
-          </p>
         </form>
       )}
+
+      <MessageActionSheet
+        message={actionMessage}
+        open={Boolean(actionMessage)}
+        onOpenChange={(next) => {
+          if (!next) setActionMessage(null);
+        }}
+        canQuote={Boolean(
+          actionMessage && !actionMessage.deleted && !actionMessage.id.startsWith('local-'),
+        )}
+        canDelete={Boolean(actionMessage && canDeleteMessage(actionMessage))}
+        canBlock={Boolean(
+          actionMessage && actionMessage.senderId !== currentUser.id && !blockedByMe,
+        )}
+        onQuote={startQuote}
+        onDelete={handleDelete}
+        onBlocked={() => {
+          reload();
+          onBlockChanged?.();
+        }}
+      />
+
+      <AlertDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(next) => {
+          if (!next && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除这条消息？</AlertDialogTitle>
+            <AlertDialogDescription>
+              删除后，聊天里会显示“该消息已删除”，对方也不会再看到原来的内容。这个操作不能撤回。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={(event) => {
+                event.preventDefault();
+                void confirmDelete();
+              }}
+            >
+              {deleting ? '删除中…' : '确认删除'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {viewer ? (
         <ImageViewer

@@ -1,4 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom';
+import { Capacitor } from '@capacitor/core';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { cn } from '@/lib/utils';
 import { homePathFor, navForRole } from '@/lib/nav';
 import { useNotifications } from '@/contexts/notification-context';
@@ -62,6 +64,11 @@ export default function BottomNav({ role }: BottomNavProps) {
               to={item.path}
               end={item.path === home}
               aria-current={active ? 'page' : undefined}
+              onClick={() => {
+                if (Capacitor.isNativePlatform()) {
+                  void Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+                }
+              }}
               className={cn(
                 'tap group relative flex flex-1 flex-col items-center gap-0.5 rounded-[20px] py-1.5 text-[10.5px] font-medium transition-colors',
                 active ? 'text-primary' : 'text-muted-foreground',

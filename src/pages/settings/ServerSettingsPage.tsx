@@ -4,6 +4,16 @@ import { toast } from 'sonner';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
 import ServerConfigForm from '@/components/server/ServerConfigForm';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { useAuth } from '@/contexts/auth-context';
 import { writeSession } from '@/contexts/auth-context';
 import { setToken } from '@/lib/api';
@@ -19,6 +29,7 @@ export default function ServerSettingsPage() {
   const currentUrl = getApiBase();
   const currentKey = getClientKey();
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<{ url: string; clientKey: string } | null>(null);
 
   if (!canChangeServer()) {
     return (
@@ -33,11 +44,11 @@ export default function ServerSettingsPage() {
       toast('服务器没有变化');
       return;
     }
-    const ok = window.confirm(
-      '更换服务器会退出当前账号，并清空这台手机上已经缓存的聊天和图片。确定继续吗？',
-    );
-    if (!ok) return;
+    setPending({ url, clientKey });
+  };
 
+  const applySwitch = async () => {
+    if (!pending || busy) return;
     setBusy(true);
     try {
       // 先本地退出，避免把旧服务器的 token 带到新服务器
@@ -45,10 +56,11 @@ export default function ServerSettingsPage() {
       setToken(null);
       writeSession(null);
       await Promise.all([clearLocalCache(), clearMediaCache()]);
-      setServerConfig(url, clientKey);
+      setServerConfig(pending.url, pending.clientKey);
       window.location.reload();
     } catch {
       setBusy(false);
+      setPending(null);
       toast.error('切换失败，请重试');
     }
   };
@@ -96,6 +108,35 @@ export default function ServerSettingsPage() {
         查看服务器部署文档
         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
       </a>
+
+      <AlertDialog
+        open={Boolean(pending)}
+        onOpenChange={(next) => {
+          if (!next && !busy) setPending(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>更换服务器？</AlertDialogTitle>
+            <AlertDialogDescription>
+              更换服务器会退出当前账号，并清空这台手机上已经缓存的聊天和图片。旧服务器的数据不会被删除。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>先不换</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={(event) => {
+                event.preventDefault();
+                void applySwitch();
+              }}
+            >
+              {busy ? '正在切换…' : '退出并切换'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

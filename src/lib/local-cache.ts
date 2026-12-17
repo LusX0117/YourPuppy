@@ -42,6 +42,8 @@ interface CacheSchema extends DBSchema {
 }
 
 let dbPromise: Promise<IDBPDatabase<CacheSchema> | null> | null = null;
+// 本次启动已读过的接口响应。切换页面时先同步拿到上次内容，避免闪“加载中”。
+const memoryResponses = new Map<string, unknown>();
 
 function hasIndexedDb() {
   return typeof indexedDB !== 'undefined';
@@ -98,33 +100,54 @@ export function isCacheablePath(path: string) {
 }
 
 export async function readCachedResponse<T>(path: string): Promise<T | null> {
+  const key = cacheKey(path);
+  if (memoryResponses.has(key)) return memoryResponses.get(key) as T;
   const database = await db();
   if (!database) return null;
-  const record = await database.get('responses', cacheKey(path));
-  return (record?.data as T | undefined) ?? null;
+  const record = await database.get('responses', key);
+  if (!record) return null;
+  memoryResponses.set(key, record.data);
+  return (record.data as T | undefined) ?? null;
+}
+
+/** 同步读取本次启动已经加载过的响应；没有则返回 null。 */
+export function peekCachedResponse<T>(path: string): T | null {
+  const key = cacheKey(path);
+  return memoryResponses.has(key) ? (memoryResponses.get(key) as T) : null;
 }
 
 export async function hasCachedResponse(path: string): Promise<boolean> {
+  if (memoryResponses.has(cacheKey(path))) return true;
   const database = await db();
   if (!database) return false;
   return Boolean(await database.getKey('responses', cacheKey(path)));
 }
 
-export async function writeCachedResponse(path: string, data: unknown): Promise<void> {
-  if (!isCacheablePath(path)) return;
+export async function writeCachedResponse(path: string, data: unknown): Promise<boolean> {
+  if (!isCacheablePath(path)) return false;
   let serialized = '';
   try {
     serialized = JSON.stringify(data ?? null);
   } catch {
-    return;
+    return false;
   }
   const bytes = new Blob([serialized]).size;
-  if (bytes > MAX_RESPONSE_BYTES) return;
-  const database = await db();
-  if (!database) return;
+  if (bytes > MAX_RESPONSE_BYTES) return false;
   const scope = getCacheScope();
+  const key = cacheKey(path, scope);
+  memoryResponses.set(key, data);
+  const database = await db();
+  if (!database) return true;
+  const previous = await database.get('responses', key);
+  if (previous && previous.bytes === bytes) {
+    try {
+      if (JSON.stringify(previous.data ?? null) === serialized) return false;
+    } catch {
+      // 旧数据无法序列化时按有变化处理，覆盖掉它
+    }
+  }
   await database.put('responses', {
-    key: cacheKey(path, scope),
+    key,
     scope,
     path,
     data,
@@ -133,6 +156,7 @@ export async function writeCachedResponse(path: string, data: unknown): Promise<
   });
   await pruneResponses(database, scope);
   emit('puppy:cache-updated');
+  return true;
 }
 
 async function pruneResponses(database: IDBPDatabase<CacheSchema>, scope: string) {
@@ -152,6 +176,10 @@ async function pruneResponses(database: IDBPDatabase<CacheSchema>, scope: string
 }
 
 export async function clearLocalCache(scope = getCacheScope()): Promise<void> {
+  const prefix = `${scope}:`;
+  for (const key of [...memoryResponses.keys()]) {
+    if (key.startsWith(prefix)) memoryResponses.delete(key);
+  }
   const database = await db();
   if (!database) return;
   const tx = database.transaction(['responses', 'media'], 'readwrite');
@@ -164,6 +192,7 @@ export async function clearLocalCache(scope = getCacheScope()): Promise<void> {
 }
 
 export async function clearAllLocalCache(): Promise<void> {
+  memoryResponses.clear();
   const database = await db();
   if (!database) return;
   await database.clear('responses');
@@ -214,6 +243,7 @@ export async function getCacheStats(): Promise<ICacheStats> {
 
 /** 供测试使用：重置连接，避免 fake-indexeddb 在用例间残留。 */
 export async function resetLocalCacheConnection(): Promise<void> {
+  memoryResponses.clear();
   if (dbPromise) {
     const database = await dbPromise;
     database?.close();

@@ -27,6 +27,21 @@ export interface ISendResult {
   ok: boolean;
   message?: string;
   data?: IMessage;
+  /** 0 表示网络/超时，页面据此决定继续排队还是标记失败 */
+  status?: number;
+}
+
+export interface IMessagePage {
+  messages: IMessage[];
+  hasMore: boolean;
+  nextBefore: string;
+  nextAfter: string;
+}
+
+export interface IListMessagesOptions {
+  limit?: number;
+  before?: string;
+  after?: string;
 }
 
 async function conversations(): Promise<IConversationView[]> {
@@ -72,15 +87,24 @@ export async function canAccessConversation(
   return true;
 }
 
-export async function listMessages(conversationId: string): Promise<IMessage[]> {
-  try {
-    const data = await api.get<{ messages: IMessage[] }>(
-      `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
-    );
-    return data.messages;
-  } catch {
-    return [];
-  }
+export async function listMessages(
+  conversationId: string,
+  options: IListMessagesOptions = {},
+): Promise<IMessagePage> {
+  const params = new URLSearchParams();
+  if (options.limit) params.set('limit', String(options.limit));
+  if (options.before) params.set('before', options.before);
+  if (options.after) params.set('after', options.after);
+  const suffix = params.size > 0 ? `?${params.toString()}` : '';
+  const data = await api.get<IMessagePage>(
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages${suffix}`,
+  );
+  return {
+    messages: Array.isArray(data.messages) ? data.messages : [],
+    hasMore: Boolean(data.hasMore),
+    nextBefore: data.nextBefore ?? '',
+    nextAfter: data.nextAfter ?? '',
+  };
 }
 
 export async function sendMessage(
@@ -89,19 +113,29 @@ export async function sendMessage(
   text: string,
   images: string[],
   replyToId?: string,
+  clientId?: string,
 ): Promise<ISendResult> {
   const contentError = validateMessageContent(text, images);
-  if (contentError) return { ok: false, message: contentError };
+  if (contentError) return { ok: false, message: contentError, status: 400 };
 
   try {
     const data = await api.post<{ message: IMessage }>(
       `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
-      { text, images, ...(replyToId ? { replyToId } : {}) },
+      {
+        text,
+        images,
+        ...(replyToId ? { replyToId } : {}),
+        ...(clientId ? { clientId } : {}),
+      },
     );
     notifyDataChanged();
     return { ok: true, data: data.message };
   } catch (error) {
-    return { ok: false, message: errorMessage(error) };
+    return {
+      ok: false,
+      message: errorMessage(error),
+      status: error instanceof ApiError ? error.status : 0,
+    };
   }
 }
 

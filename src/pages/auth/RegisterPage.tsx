@@ -65,22 +65,28 @@ export default function RegisterPage() {
     setAgreementError('');
 
     setSubmitting(true);
-    const result = await register({
-      ...payload,
-      gender: gender as Gender,
-      role: role as Role,
-      acceptedAgreements: true,
-      agreementVersion: AGREEMENT_VERSION,
-    });
-    setSubmitting(false);
+    try {
+      const result = await register({
+        ...payload,
+        gender: gender as Gender,
+        role: role as Role,
+        acceptedAgreements: true,
+        agreementVersion: AGREEMENT_VERSION,
+      });
 
-    if (result.ok === false) {
-      if (result.fieldErrors) setErrors(result.fieldErrors);
-      setFormError(result.message ?? '注册失败');
-      return;
+      if (result.ok === false) {
+        if (result.fieldErrors) setErrors(result.fieldErrors);
+        setFormError(result.message ?? '注册失败');
+        return;
+      }
+      toast.success('注册成功，欢迎加入');
+      navigate(homePathFor(result.role ?? 'owner'), { replace: true });
+    } catch {
+      // register 内部通常已转成失败结果；这里兜住意外异常，避免按钮永远停在“创建中”。
+      setFormError('注册没有完成，请检查网络后重试');
+    } finally {
+      setSubmitting(false);
     }
-    toast.success('注册成功，欢迎加入');
-    navigate(homePathFor(result.role ?? 'owner'), { replace: true });
   };
 
   return (

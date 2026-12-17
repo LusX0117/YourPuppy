@@ -1,12 +1,13 @@
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AtSign, Camera, ChevronRight, Code2, ExternalLink, FileText, HardDrive, LogOut, MessageSquareHeart, Pencil, Server, ShieldAlert, Trash2, UserX } from 'lucide-react';
+import { AtSign, Camera, ChevronRight, Code2, ExternalLink, FileText, HardDrive, LogOut, MessageSquareHeart, Pencil, RotateCcw, Server, ShieldAlert, Trash2, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import LegalDialog from '@/components/legal/LegalDialog';
 import ReadableGlassLayer from '@/components/common/ReadableGlassLayer';
+import { countHiddenTips, resetHiddenTips } from '@/lib/tips';
 import DeleteAccountDialog from '@/components/profile/DeleteAccountDialog';
 import { useAuth } from '@/contexts/auth-context';
 import type { LegalDocumentKey } from '@/lib/legal';
@@ -76,6 +77,12 @@ export default function AccountInfo({ user }: AccountInfoProps) {
     logout();
     toast.success('已退出登录');
     navigate('/login', { replace: true });
+  };
+
+  const handleResetTips = () => {
+    const count = countHiddenTips(user.id);
+    resetHiddenTips(user.id);
+    toast.success(count > 0 ? `已恢复 ${count} 条功能提示` : '当前没有隐藏的功能提示');
   };
 
   const saveAvatar = async (avatar: string) => {
@@ -305,6 +312,20 @@ export default function AccountInfo({ user }: AccountInfoProps) {
             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           </button>
         ) : null}
+        <button
+          type="button"
+          onClick={handleResetTips}
+          className="tap flex w-full items-center gap-3 rounded-xl px-2 py-2.5 text-left hover:bg-muted/50"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary">
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium text-foreground">恢复功能提示</span>
+            <span className="block text-[11px] text-muted-foreground">把关闭过的说明重新显示出来</span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </button>
         <button
           type="button"
           onClick={() => setLegalDoc('terms')}

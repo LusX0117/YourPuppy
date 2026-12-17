@@ -79,18 +79,25 @@ describe('物品校验与状态', () => {
   const today = '2026-12-13';
 
   it('合法物品无错误', () => {
-    expect(validateItem({ name: '散步券', expiresAt: '2026-12-20', price: '10' }, today)).toEqual({});
+    expect(validateItem({ name: '散步券', expiresAt: '2026-12-20', price: '10', stock: '', perPuppyLimit: '' }, today)).toEqual({});
   });
 
   it('价格必须为正整数', () => {
-    expect(validateItem({ name: '券', expiresAt: '2026-12-20', price: '0' }, today).price).toBeTruthy();
-    expect(validateItem({ name: '券', expiresAt: '2026-12-20', price: '1.5' }, today).price).toBeTruthy();
-    expect(validateItem({ name: '券', expiresAt: '2026-12-20', price: '-3' }, today).price).toBeTruthy();
+    expect(validateItem({ name: '券', expiresAt: '2026-12-20', price: '0', stock: '', perPuppyLimit: '' }, today).price).toBeTruthy();
+    expect(validateItem({ name: '券', expiresAt: '2026-12-20', price: '1.5', stock: '', perPuppyLimit: '' }, today).price).toBeTruthy();
+    expect(validateItem({ name: '券', expiresAt: '2026-12-20', price: '-3', stock: '', perPuppyLimit: '' }, today).price).toBeTruthy();
   });
 
   it('有效期不能早于今天，当天有效', () => {
-    expect(validateItem({ name: '券', expiresAt: '2026-12-12', price: '5' }, today).expiresAt).toBeTruthy();
-    expect(validateItem({ name: '券', expiresAt: today, price: '5' }, today).expiresAt).toBeUndefined();
+    expect(validateItem({ name: '券', expiresAt: '2026-12-12', price: '5', stock: '', perPuppyLimit: '' }, today).expiresAt).toBeTruthy();
+    expect(validateItem({ name: '券', expiresAt: today, price: '5', stock: '', perPuppyLimit: '' }, today).expiresAt).toBeUndefined();
+  });
+
+  it('库存与每人限兑可留空，填了必须是整数', () => {
+    expect(validateItem({ name: '券', expiresAt: today, price: '5', stock: '0', perPuppyLimit: '1' }, today)).toEqual({});
+    expect(validateItem({ name: '券', expiresAt: today, price: '5', stock: '-1', perPuppyLimit: '' }, today).stock).toBeTruthy();
+    expect(validateItem({ name: '券', expiresAt: today, price: '5', stock: '1.5', perPuppyLimit: '' }, today).stock).toBeTruthy();
+    expect(validateItem({ name: '券', expiresAt: today, price: '5', stock: '', perPuppyLimit: '0' }, today).perPuppyLimit).toBeTruthy();
   });
 
   it('状态判定：有效 / 过期 / 下架', () => {
@@ -101,6 +108,8 @@ describe('物品校验与状态', () => {
       expiresAt: today,
       price: 10,
       status: 'active',
+      stock: null,
+      perPuppyLimit: null,
       createdAt: '2026-12-01T00:00:00.000Z',
     };
     expect(itemDisplayStatus(item, today)).toBe('active');
@@ -118,6 +127,8 @@ describe('购买与币操作校验', () => {
     expiresAt: '2026-12-20',
     price: 30,
     status: 'active',
+    stock: null,
+    perPuppyLimit: null,
     createdAt: '2026-12-01T00:00:00.000Z',
   };
 

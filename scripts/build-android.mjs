@@ -15,8 +15,8 @@ const flavor = process.argv[2] === 'yourpuppy' ? 'yourpuppy' : 'official';
 const isOpen = flavor === 'yourpuppy';
 const root = process.cwd();
 const androidDir = path.join(root, 'android');
-const buildVersionCode = process.env.PUPPY_VERSION_CODE ?? '18';
-const buildVersionName = process.env.PUPPY_VERSION_NAME ?? (isOpen ? '2.0.1.b' : '2.0.1.a');
+const buildVersionCode = process.env.PUPPY_VERSION_CODE ?? '21';
+const buildVersionName = process.env.PUPPY_VERSION_NAME ?? (isOpen ? '2.0.4.b' : '2.0.4.a');
 
 function run(command, args, extraEnv = {}, cwd = root) {
   const result = spawnSync(command, args, {
@@ -111,7 +111,7 @@ if (isOpen) {
     versionCode: Number(buildVersionCode),
     versionName: buildVersionName,
     minVersionCode: Number(process.env.PUPPY_MIN_VERSION_CODE ?? '16'),
-    notes: process.env.PUPPY_RELEASE_NOTES ?? '修复聊天键盘遮挡；新增引用回复；优化开源使用说明。',
+    notes: process.env.PUPPY_RELEASE_NOTES ?? '新增票券待使用/已使用/已取消与撕票动画；商店支持库存和每人限兑；网络失败可重试；界面更可爱、更接近原生。',
     size,
     url: `https://github.com/YiDiandianBL/YourPuppy/releases/download/v${buildVersionName}/YourPuppy-v${buildVersionName}.apk`,
   };

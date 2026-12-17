@@ -50,6 +50,14 @@ function positiveInt(value, label) {
   return n;
 }
 
+/** 空字符串 / null 表示不限；否则要求是 0 或正整数 */
+function optionalLimit(value, label) {
+  if (value === undefined || value === null || value === '') return null;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0) throw bad(`${label}需要是 0 或正整数`);
+  return n;
+}
+
 function images(value) {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw bad('图片格式不正确');
@@ -207,6 +215,9 @@ const itemJson = (row) => ({
   expiresAt: row.expires_at,
   price: row.price,
   status: row.status,
+  stock: row.stock ?? null,
+  perPuppyLimit: row.per_puppy_limit ?? null,
+  soldOut: row.stock !== null && row.stock !== undefined && row.stock <= 0,
   createdAt: row.created_at,
 });
 
@@ -218,6 +229,12 @@ const redemptionJson = (row) => ({
   puppyId: row.puppy_id,
   puppyNickname: row.puppy_nickname,
   ownerId: row.owner_id,
+  ownerNickname: row.owner_nickname ?? '',
+  status: row.status ?? 'used',
+  usedAt: row.used_at ?? '',
+  usedBy: row.used_by ?? '',
+  cancelledAt: row.cancelled_at ?? '',
+  cancelledBy: row.cancelled_by ?? '',
   redeemedAt: row.redeemed_at,
 });
 
@@ -273,6 +290,7 @@ const messageJson = (row, media) => ({
         deleted: false,
       }
     : null,
+  clientId: row.client_id ?? '',
   createdAt: row.created_at,
   deleted: Boolean(row.deleted),
 });
@@ -474,22 +492,32 @@ function unreadSummary(db, user) {
   const deleting = new Set(
     db.prepare("SELECT id FROM users WHERE deletion_requested_at <> ''").all().map((row) => row.id),
   );
+  const hidden = [...new Set([...blocked, ...deleting])];
+  const hiddenSql = hidden.length ? ` AND sender_id NOT IN (${hidden.map(() => '?').join(',')})` : '';
+  const hiddenPostSql = hidden.length ? ` AND author_id NOT IN (${hidden.map(() => '?').join(',')})` : '';
   const byConversation = {};
   let latestUnread = null;
   for (const view of views) {
     const read = db
       .prepare('SELECT last_read_at FROM conversation_reads WHERE conversation_id = ? AND user_id = ?')
       .get(view.conversation.id, user.id);
-    const rows = db
+    const readAt = read?.last_read_at ?? '';
+    const count = db
       .prepare(
-        'SELECT * FROM messages WHERE conversation_id = ? AND sender_id <> ? AND deleted = 0 AND created_at > ? ORDER BY created_at',
+        `SELECT COUNT(*) AS n FROM messages
+         WHERE conversation_id = ? AND sender_id <> ? AND deleted = 0 AND created_at > ?${hiddenSql}`,
       )
-      .all(view.conversation.id, user.id, read?.last_read_at ?? '')
-      .filter((row) => !blocked.has(row.sender_id) && !deleting.has(row.sender_id));
-    if (rows.length === 0) continue;
-    byConversation[view.conversation.id] = rows.length;
-    const last = rows[rows.length - 1];
-    if (!latestUnread || last.created_at > latestUnread.createdAt) {
+      .get(view.conversation.id, user.id, readAt, ...hidden).n;
+    if (count === 0) continue;
+    const last = db
+      .prepare(
+        `SELECT * FROM messages
+         WHERE conversation_id = ? AND sender_id <> ? AND deleted = 0 AND created_at > ?${hiddenSql}
+         ORDER BY created_at DESC, id DESC LIMIT 1`,
+      )
+      .get(view.conversation.id, user.id, readAt, ...hidden);
+    byConversation[view.conversation.id] = count;
+    if (last && (!latestUnread || last.created_at > latestUnread.createdAt)) {
       latestUnread = {
         conversationId: view.conversation.id,
         title: view.title,
@@ -503,9 +531,8 @@ function unreadSummary(db, user) {
   let latestPost = null;
   if (ownerId) {
     const row = db
-      .prepare('SELECT * FROM posts WHERE owner_id = ? ORDER BY created_at DESC')
-      .all(ownerId)
-      .find((post) => !blocked.has(post.author_id) && !deleting.has(post.author_id));
+      .prepare(`SELECT * FROM posts WHERE owner_id = ?${hiddenPostSql} ORDER BY created_at DESC, id DESC LIMIT 1`)
+      .get(ownerId, ...hidden);
     if (row) {
       latestPost = {
         id: row.id,
@@ -518,16 +545,21 @@ function unreadSummary(db, user) {
   }
 
   let latestStatus = null;
+  let pendingRedemptions = 0;
   if (user.role === 'owner') {
+    pendingRedemptions = db
+      .prepare("SELECT COUNT(*) AS n FROM redemptions WHERE owner_id = ? AND status = 'pending'")
+      .get(user.id).n;
+    const statusHiddenSql = hidden.length ? ` AND s.puppy_id NOT IN (${hidden.map(() => '?').join(',')})` : '';
     const row = db
       .prepare(
         `SELECT s.*, u.nickname AS puppy_nickname FROM statuses s
          JOIN pairs p ON p.puppy_id = s.puppy_id
          JOIN users u ON u.id = s.puppy_id
-         WHERE p.owner_id = ? ORDER BY s.created_at DESC`,
+         WHERE p.owner_id = ?${statusHiddenSql}
+         ORDER BY s.created_at DESC, s.id DESC LIMIT 1`,
       )
-      .all(user.id)
-      .find((status) => !blocked.has(status.puppy_id) && !deleting.has(status.puppy_id));
+      .get(user.id, ...hidden);
     if (row) {
       latestStatus = {
         puppyId: row.puppy_id,
@@ -544,6 +576,7 @@ function unreadSummary(db, user) {
     latestUnread,
     latestPost,
     latestStatus,
+    pendingRedemptions,
   };
 }
 
@@ -1497,9 +1530,13 @@ export function createApp({
     const price = positiveInt(body.price, '价格');
     const expiresAt = dayString(body.expiresAt, '有效期');
     if (expiresAt < todayString()) throw bad('有效期不能早于今天');
+    const stock = optionalLimit(body.stock, '库存');
+    const perPuppyLimit = optionalLimit(body.perPuppyLimit, '每人限兑');
     const id = newId('item_');
-    db.prepare('INSERT INTO items (id, owner_id, name, expires_at, price, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-      id, user.id, name, expiresAt, price, 'active', nowIso(),
+    db.prepare(
+      'INSERT INTO items (id, owner_id, name, expires_at, price, status, stock, per_puppy_limit, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      id, user.id, name, expiresAt, price, 'active', stock, perPuppyLimit, nowIso(),
     );
     return { status: 201, body: { item: itemJson(db.prepare('SELECT * FROM items WHERE id = ?').get(id)) } };
   }, { auth: true });
@@ -1516,10 +1553,59 @@ export function createApp({
     const item = db.prepare('SELECT * FROM items WHERE id = ?').get(params[0]);
     if (!item) throw new ApiError(404, '物品不存在');
     if (item.owner_id !== user.id) throw denied();
-    const status = body.status;
-    if (!['active', 'removed'].includes(status)) throw bad('状态不正确');
-    db.prepare('UPDATE items SET status = ? WHERE id = ?').run(status, item.id);
+
+    const next = {
+      name: item.name,
+      price: item.price,
+      expiresAt: item.expires_at,
+      status: item.status,
+      stock: item.stock ?? null,
+      perPuppyLimit: item.per_puppy_limit ?? null,
+    };
+    let changed = false;
+
+    if (body.status !== undefined) {
+      if (!['active', 'removed'].includes(body.status)) throw bad('状态不正确');
+      next.status = body.status;
+      changed = true;
+    }
+    if (body.name !== undefined) {
+      next.name = text(body.name, { max: 20, label: '物品名称' });
+      changed = true;
+    }
+    if (body.price !== undefined) {
+      next.price = positiveInt(body.price, '价格');
+      changed = true;
+    }
+    if (body.expiresAt !== undefined) {
+      next.expiresAt = dayString(body.expiresAt, '有效期');
+      if (next.expiresAt < todayString()) throw bad('有效期不能早于今天');
+      changed = true;
+    }
+    if (body.stock !== undefined) {
+      next.stock = optionalLimit(body.stock, '库存');
+      changed = true;
+    }
+    if (body.perPuppyLimit !== undefined) {
+      next.perPuppyLimit = optionalLimit(body.perPuppyLimit, '每人限兑');
+      changed = true;
+    }
+    if (!changed) throw bad('没有需要修改的内容');
+
+    db.prepare(
+      'UPDATE items SET name = ?, expires_at = ?, price = ?, status = ?, stock = ?, per_puppy_limit = ? WHERE id = ?',
+    ).run(
+      next.name, next.expiresAt, next.price, next.status, next.stock, next.perPuppyLimit, item.id,
+    );
     return { body: { item: itemJson(db.prepare('SELECT * FROM items WHERE id = ?').get(item.id)) } };
+  }, { auth: true });
+
+  route('DELETE', /^\/api\/items\/([^/]+)$/, ({ params, user }) => {
+    const item = db.prepare('SELECT * FROM items WHERE id = ?').get(params[0]);
+    if (!item) throw new ApiError(404, '物品不存在');
+    if (item.owner_id !== user.id) throw denied();
+    db.prepare('DELETE FROM items WHERE id = ?').run(item.id);
+    return { body: { ok: true } };
   }, { auth: true });
 
   route('GET', /^\/api\/store$/, ({ user }) => {
@@ -1538,9 +1624,29 @@ export function createApp({
     if (item.expires_at < todayString()) throw bad('这件物品已经过期了');
 
     const puppy = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(item.owner_id);
     const result = tx(db, () => {
       const account = coinAccount(db, user.id);
       if (account.balance < item.price) throw bad(`puppy 币不够，还差 ${item.price - account.balance} 币`);
+
+      if (item.stock !== null && item.stock !== undefined) {
+        const sold = db
+          .prepare('UPDATE items SET stock = stock - 1 WHERE id = ? AND stock IS NOT NULL AND stock > 0')
+          .run(item.id);
+        if (sold.changes === 0) throw bad('这件物品已经售罄了');
+      }
+
+      if (item.per_puppy_limit !== null && item.per_puppy_limit !== undefined) {
+        const owned = db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM redemptions WHERE item_id = ? AND puppy_id = ? AND status IN ('pending', 'used')",
+          )
+          .get(item.id, user.id).n;
+        if (owned >= item.per_puppy_limit) {
+          throw bad(`每人最多兑换 ${item.per_puppy_limit} 次，你已经有 ${owned} 张了`);
+        }
+      }
+
       const next = account.balance - item.price;
       db.prepare('UPDATE coin_accounts SET balance = ? WHERE puppy_id = ?').run(next, user.id);
       const txId = newId('tx_');
@@ -1550,18 +1656,98 @@ export function createApp({
       ).run(txId, user.id, item.price, user.id, user.nickname, `兑换「${item.name}」`, next, nowIso());
       const redemptionId = newId('rd_');
       db.prepare(
-        `INSERT INTO redemptions (id, item_id, item_name, price, puppy_id, puppy_nickname, owner_id, redeemed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(redemptionId, item.id, item.name, item.price, user.id, puppy.nickname, item.owner_id, nowIso());
+        `INSERT INTO redemptions (
+           id, item_id, item_name, price, puppy_id, puppy_nickname, owner_id, owner_nickname,
+           status, used_at, used_by, cancelled_at, cancelled_by, redeemed_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', '', '', ?)`,
+      ).run(
+        redemptionId, item.id, item.name, item.price, user.id, puppy.nickname,
+        item.owner_id, owner?.nickname ?? '', nowIso(),
+      );
       return db.prepare('SELECT * FROM redemptions WHERE id = ?').get(redemptionId);
     });
     return { body: { redemption: redemptionJson(result), balance: coinAccount(db, user.id).balance } };
   }, { auth: true });
 
+  function ownerRedemption(id, user) {
+    if (user.role !== 'owner') throw denied('只有主人可以操作这张票');
+    const row = db.prepare('SELECT * FROM redemptions WHERE id = ?').get(id);
+    if (!row) throw new ApiError(404, '这张票不存在');
+    if (row.owner_id !== user.id) throw denied('这张票不属于你的商店');
+    return row;
+  }
+
+  route('POST', /^\/api\/redemptions\/([^/]+)\/use$/, ({ params, user }) => {
+    const row = ownerRedemption(params[0], user);
+    if (row.status !== 'pending') {
+      throw bad(row.status === 'used' ? '这张票已经用过了' : '这张票已经取消了');
+    }
+    const at = nowIso();
+    const changed = db
+      .prepare("UPDATE redemptions SET status = 'used', used_at = ?, used_by = ? WHERE id = ? AND status = 'pending'")
+      .run(at, user.id, row.id);
+    if (changed.changes === 0) throw bad('这张票的状态刚刚变了，请刷新后再试');
+    broadcast([row.puppy_id, row.owner_id], {
+      type: 'redemption',
+      title: `「${row.item_name}」已使用`,
+      body: `${row.puppy_nickname} 的票已经核销`,
+      at,
+    });
+    return { body: { redemption: redemptionJson(db.prepare('SELECT * FROM redemptions WHERE id = ?').get(row.id)) } };
+  }, { auth: true });
+
+  route('POST', /^\/api\/redemptions\/([^/]+)\/cancel$/, ({ params, user }) => {
+    const row = ownerRedemption(params[0], user);
+    if (row.status !== 'pending') {
+      throw bad(row.status === 'used' ? '这张票已经用过了，不能取消' : '这张票已经取消了');
+    }
+    const at = nowIso();
+    const result = tx(db, () => {
+      const changed = db
+        .prepare(
+          "UPDATE redemptions SET status = 'cancelled', cancelled_at = ?, cancelled_by = ? WHERE id = ? AND status = 'pending'",
+        )
+        .run(at, user.id, row.id);
+      if (changed.changes === 0) throw bad('这张票的状态刚刚变了，请刷新后再试');
+
+      // 取消退回 1 份库存；物品已删除或本来就不限库存时跳过。
+      db.prepare('UPDATE items SET stock = stock + 1 WHERE id = ? AND stock IS NOT NULL').run(row.item_id);
+
+      const account = coinAccount(db, row.puppy_id);
+      const next = account.balance + row.price;
+      db.prepare('UPDATE coin_accounts SET balance = ? WHERE puppy_id = ?').run(next, row.puppy_id);
+      const txId = newId('tx_');
+      db.prepare(
+        `INSERT INTO coin_tx (id, puppy_id, amount, type, operator_id, operator_nickname, note, balance_after, created_at)
+         VALUES (?, ?, ?, 'add', ?, ?, ?, ?, ?)`,
+      ).run(txId, row.puppy_id, row.price, user.id, user.nickname, `取消兑换「${row.item_name}」退款`, next, at);
+      db.prepare(
+        'INSERT INTO coin_events (id, tx_id, puppy_id, amount, type, note, operator_id, operator_nickname, balance_after, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(newId('ce_'), txId, row.puppy_id, row.price, 'add', `取消兑换「${row.item_name}」退款`, user.id, user.nickname, next, at);
+
+      return {
+        redemption: db.prepare('SELECT * FROM redemptions WHERE id = ?').get(row.id),
+        balance: next,
+      };
+    });
+    broadcast([row.puppy_id, row.owner_id], {
+      type: 'redemption',
+      title: `「${row.item_name}」已取消`,
+      body: `已退回 ${row.price} puppy 币`,
+      at,
+    });
+    return {
+      body: {
+        redemption: redemptionJson(result.redemption),
+        balance: result.balance,
+      },
+    };
+  }, { auth: true });
+
   route('GET', /^\/api\/redemptions$/, ({ user }) => {
     const rows = user.role === 'owner'
-      ? db.prepare('SELECT * FROM redemptions WHERE owner_id = ? ORDER BY redeemed_at DESC').all(user.id)
-      : db.prepare('SELECT * FROM redemptions WHERE puppy_id = ? ORDER BY redeemed_at DESC').all(user.id);
+      ? db.prepare("SELECT * FROM redemptions WHERE owner_id = ? ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, redeemed_at DESC").all(user.id)
+      : db.prepare("SELECT * FROM redemptions WHERE puppy_id = ? ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, redeemed_at DESC").all(user.id);
     return { body: { redemptions: rows.map(redemptionJson) } };
   }, { auth: true });
 
@@ -1618,7 +1804,7 @@ export function createApp({
     return { body: { ok: true } };
   }, { auth: true });
 
-  route('GET', /^\/api\/conversations\/([^/]+)\/messages$/, ({ params, user }) => {
+  route('GET', /^\/api\/conversations\/([^/]+)\/messages$/, ({ params, user, query }) => {
     const conversation = db.prepare('SELECT * FROM conversations WHERE id = ?').get(params[0]);
     if (!conversation) throw new ApiError(404, '会话不存在');
     assertConversationAccess(db, user, conversation);
@@ -1626,10 +1812,68 @@ export function createApp({
     const deleting = new Set(
       db.prepare("SELECT id FROM users WHERE deletion_requested_at <> ''").all().map((row) => row.id),
     );
-    const rows = db
-      .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at, id')
-      .all(conversation.id)
-      .filter((row) => !blocked.has(row.sender_id) && !deleting.has(row.sender_id));
+    const hidden = [...new Set([...blocked, ...deleting])];
+    const hiddenSql = hidden.length ? ` AND sender_id NOT IN (${hidden.map(() => '?').join(',')})` : '';
+    const before = String(query?.get('before') ?? '').trim();
+    const after = String(query?.get('after') ?? '').trim();
+    if (before && after) throw bad('before 和 after 不能同时使用');
+    const rawLimit = String(query?.get('limit') ?? '').trim();
+    let limit = 0;
+    if (rawLimit) {
+      const parsed = Number(rawLimit);
+      if (!Number.isInteger(parsed) || parsed < 1) throw bad('limit 必须是正整数');
+      limit = Math.min(parsed, 100);
+    }
+
+    let rows = [];
+    let hasMore = false;
+    if (!limit) {
+      // 旧版客户端不带 limit，继续返回全部，避免已安装版本看不到历史。
+      rows = db
+        .prepare(`SELECT * FROM messages WHERE conversation_id = ?${hiddenSql} ORDER BY created_at, id`)
+        .all(conversation.id, ...hidden);
+    } else if (before || after) {
+      const cursorId = before || after;
+      const cursor = db
+        .prepare('SELECT created_at, id FROM messages WHERE id = ? AND conversation_id = ?')
+        .get(cursorId, conversation.id);
+      if (!cursor) throw bad('分页游标不存在');
+      if (before) {
+        rows = db
+          .prepare(
+            `SELECT * FROM messages
+             WHERE conversation_id = ?${hiddenSql}
+               AND (created_at < ? OR (created_at = ? AND id < ?))
+             ORDER BY created_at DESC, id DESC LIMIT ?`,
+          )
+          .all(conversation.id, ...hidden, cursor.created_at, cursor.created_at, cursor.id, limit + 1);
+        hasMore = rows.length > limit;
+        if (hasMore) rows.pop();
+        rows.reverse();
+      } else {
+        rows = db
+          .prepare(
+            `SELECT * FROM messages
+             WHERE conversation_id = ?${hiddenSql}
+               AND (created_at > ? OR (created_at = ? AND id > ?))
+             ORDER BY created_at ASC, id ASC LIMIT ?`,
+          )
+          .all(conversation.id, ...hidden, cursor.created_at, cursor.created_at, cursor.id, limit + 1);
+        hasMore = rows.length > limit;
+        if (hasMore) rows.pop();
+      }
+    } else {
+      rows = db
+        .prepare(
+          `SELECT * FROM messages WHERE conversation_id = ?${hiddenSql}
+           ORDER BY created_at DESC, id DESC LIMIT ?`,
+        )
+        .all(conversation.id, ...hidden, limit + 1);
+      hasMore = rows.length > limit;
+      if (hasMore) rows.pop();
+      rows.reverse();
+    }
+
     const avatarOf = db.prepare('SELECT avatar FROM users WHERE id = ?');
     const avatars = new Map();
     const replyOf = db.prepare('SELECT deleted FROM messages WHERE id = ?');
@@ -1646,6 +1890,9 @@ export function createApp({
           }
           return { ...message, senderAvatar: avatars.get(row.sender_id) };
         }),
+        hasMore: Boolean(hasMore),
+        nextBefore: rows[0]?.id ?? '',
+        nextAfter: rows[rows.length - 1]?.id ?? '',
       },
     };
   }, { auth: true });
@@ -1654,6 +1901,16 @@ export function createApp({
     const conversation = db.prepare('SELECT * FROM conversations WHERE id = ?').get(params[0]);
     if (!conversation) throw new ApiError(404, '会话不存在');
     assertConversationAccess(db, user, conversation);
+    const clientId = typeof body.clientId === 'string' ? body.clientId.trim() : '';
+    if (clientId.length > 120) throw bad('消息标识太长');
+    if (clientId) {
+      const existing = db
+        .prepare('SELECT * FROM messages WHERE conversation_id = ? AND sender_id = ? AND client_id = ?')
+        .get(conversation.id, user.id, clientId);
+      if (existing) {
+        return { body: { message: messageJson(existing, media) } };
+      }
+    }
     if (conversation.type === 'dm') {
       const peerId = user.role === 'owner' ? conversation.puppy_id : conversation.owner_id;
       if (isBlocked(db, user.id, peerId)) throw bad('你已拉黑对方，解除拉黑后才能发消息');
@@ -1681,32 +1938,45 @@ export function createApp({
     const storedThumbs = pics.map((item, index) => stored[index]?.thumbUrl ?? '');
     const quotedImages = quoted ? parseJsonArray(quoted.images) : [];
     const quotedThumbs = quoted ? parseJsonArray(quoted.image_thumbs) : [];
-    db.prepare(
-      `INSERT INTO messages (
-         id, conversation_id, sender_id, sender_nickname, text, images, image_thumbs,
-         reply_to_id, reply_to_sender, reply_to_text, reply_to_image, reply_to_thumb, created_at, deleted
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-    ).run(
-      id,
-      conversation.id,
-      user.id,
-      user.nickname,
-      content,
-      JSON.stringify(storedImages),
-      JSON.stringify(storedThumbs),
-      quoted?.id ?? '',
-      quoted?.sender_nickname ?? '',
-      quoted?.text ?? '',
-      quotedImages.length > 0 ? 1 : 0,
-      quotedThumbs[0] ?? quotedImages[0] ?? '',
-      nowIso(),
-    );
+    const createdAt = nowIso();
+    try {
+      db.prepare(
+        `INSERT INTO messages (
+           id, conversation_id, sender_id, sender_nickname, text, images, image_thumbs,
+           reply_to_id, reply_to_sender, reply_to_text, reply_to_image, reply_to_thumb, client_id, created_at, deleted
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      ).run(
+        id,
+        conversation.id,
+        user.id,
+        user.nickname,
+        content,
+        JSON.stringify(storedImages),
+        JSON.stringify(storedThumbs),
+        quoted?.id ?? '',
+        quoted?.sender_nickname ?? '',
+        quoted?.text ?? '',
+        quotedImages.length > 0 ? 1 : 0,
+        quotedThumbs[0] ?? quotedImages[0] ?? '',
+        clientId,
+        createdAt,
+      );
+    } catch (error) {
+      // 同一个 clientId 并发重试时，唯一索引会挡住第二次写入，返回第一次的结果。
+      if (clientId) {
+        const existing = db
+          .prepare('SELECT * FROM messages WHERE conversation_id = ? AND sender_id = ? AND client_id = ?')
+          .get(conversation.id, user.id, clientId);
+        if (existing) return { body: { message: messageJson(existing, media) } };
+      }
+      throw error;
+    }
     broadcast(eventRecipients(db, conversation).filter((id) => id !== user.id), {
       type: 'message',
       title: conversation.type === 'group' ? `${user.nickname} · 团体频道` : user.nickname,
       body: content ? content.slice(0, 80) : '[图片]',
       conversationId: conversation.id,
-      at: nowIso(),
+      at: createdAt,
     });
     return { status: 201, body: { message: messageJson(db.prepare('SELECT * FROM messages WHERE id = ?').get(id), media) } };
   }, { auth: true });
@@ -1914,10 +2184,10 @@ export function createApp({
       insert('INSERT INTO pairs (id, owner_id, puppy_id, created_at) VALUES (?,?,?,?)', data.pairs, (p) => [p.id, p.ownerId, p.puppyId, p.createdAt]);
       insert('INSERT INTO coin_accounts (id, puppy_id, balance) VALUES (?,?,?)', data.coinAccounts, (c) => [c.id, c.puppyId, c.balance]);
       insert('INSERT INTO coin_tx (id, puppy_id, amount, type, operator_id, operator_nickname, note, balance_after, created_at) VALUES (?,?,?,?,?,?,?,?,?)', data.coinTx, (t) => [t.id, t.puppyId, t.amount, t.type, t.operatorId, t.operatorNickname ?? '', t.note ?? '', t.balanceAfter, t.createdAt]);
-      insert('INSERT INTO items (id, owner_id, name, expires_at, price, status, created_at) VALUES (?,?,?,?,?,?,?)', data.items, (i) => [i.id, i.ownerId, i.name, i.expiresAt, i.price, i.status, i.createdAt]);
-      insert('INSERT INTO redemptions (id, item_id, item_name, price, puppy_id, puppy_nickname, owner_id, redeemed_at) VALUES (?,?,?,?,?,?,?,?)', data.redemptions, (r) => [r.id, r.itemId, r.itemName, r.price, r.puppyId, r.puppyNickname ?? '', r.ownerId, r.redeemedAt]);
+      insert('INSERT INTO items (id, owner_id, name, expires_at, price, status, stock, per_puppy_limit, created_at) VALUES (?,?,?,?,?,?,?,?,?)', data.items, (i) => [i.id, i.ownerId, i.name, i.expiresAt, i.price, i.status, i.stock ?? null, i.perPuppyLimit ?? null, i.createdAt]);
+      insert('INSERT INTO redemptions (id, item_id, item_name, price, puppy_id, puppy_nickname, owner_id, owner_nickname, status, used_at, used_by, cancelled_at, cancelled_by, redeemed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', data.redemptions, (r) => [r.id, r.itemId, r.itemName, r.price, r.puppyId, r.puppyNickname ?? '', r.ownerId, r.ownerNickname ?? '', r.status ?? 'used', r.usedAt ?? (r.status === 'cancelled' ? '' : r.redeemedAt), r.usedBy ?? '', r.cancelledAt ?? '', r.cancelledBy ?? '', r.redeemedAt]);
       insert('INSERT INTO conversations (id, type, owner_id, puppy_id, created_at) VALUES (?,?,?,?,?)', data.conversations, (c) => [c.id, c.type, c.ownerId, c.puppyId ?? null, c.createdAt]);
-      insert('INSERT INTO messages (id, conversation_id, sender_id, sender_nickname, text, images, image_thumbs, reply_to_id, reply_to_sender, reply_to_text, reply_to_image, reply_to_thumb, created_at, deleted) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)', data.messages, (m) => [m.id, m.conversationId, m.senderId, m.senderNickname ?? '', m.text ?? '', JSON.stringify(m.images ?? []), JSON.stringify(m.imageThumbs ?? []), m.replyTo?.id ?? '', m.replyTo?.senderNickname ?? '', m.replyTo?.text ?? '', m.replyTo?.image ? 1 : 0, m.replyTo?.thumb ?? '', m.createdAt, m.deleted ? 1 : 0]);
+      insert('INSERT INTO messages (id, conversation_id, sender_id, sender_nickname, text, images, image_thumbs, reply_to_id, reply_to_sender, reply_to_text, reply_to_image, reply_to_thumb, client_id, created_at, deleted) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)', data.messages, (m) => [m.id, m.conversationId, m.senderId, m.senderNickname ?? '', m.text ?? '', JSON.stringify(m.images ?? []), JSON.stringify(m.imageThumbs ?? []), m.replyTo?.id ?? '', m.replyTo?.senderNickname ?? '', m.replyTo?.text ?? '', m.replyTo?.image ? 1 : 0, m.replyTo?.thumb ?? '', m.clientId ?? '', m.createdAt, m.deleted ? 1 : 0]);
       insert('INSERT INTO posts (id, owner_id, author_id, author_nickname, text, images, image_thumbs, created_at) VALUES (?,?,?,?,?,?,?,?)', data.posts, (p) => [p.id, p.ownerId, p.authorId, p.authorNickname ?? '', p.text ?? '', JSON.stringify(p.images ?? []), JSON.stringify(p.imageThumbs ?? []), p.createdAt]);
       for (const post of data.posts) {
         for (const userId of post.likedBy ?? []) {

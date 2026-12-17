@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronRight, Info, MessageCircle, Users } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
 import EmptyState from '@/components/common/EmptyState';
+import DismissibleTip from '@/components/common/DismissibleTip';
 import ReadableGlassLayer from '@/components/common/ReadableGlassLayer';
 import ChatView from '@/components/chat/ChatView';
 import { Badge } from '@/components/ui/badge';
@@ -44,13 +45,10 @@ export default function PuppyChatPage() {
       <PageHeader title="聊天" description="和主人的私聊、团体频道都在这里" />
 
       {views.some((view) => view.conversation.type === 'group') ? (
-        <div className="glass flex items-start gap-2 rounded-2xl px-3.5 py-3">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            <span className="font-medium text-foreground">团体频道</span>
-            是你、主人和主人的其他小狗一起的群聊：这里的消息团体里所有人都能看到。只想和主人说，就点下面的私聊。
-          </p>
-        </div>
+        <DismissibleTip id="puppy-chat-group" icon={<Info className="h-4 w-4" aria-hidden="true" />}>
+          <span className="font-medium text-foreground">团体频道</span>
+          是你、主人和主人的其他小狗一起的群聊：这里的消息团体里所有人都能看到。只想和主人说，就点下面的私聊。
+        </DismissibleTip>
       ) : null}
 
       {loading ? (

@@ -9,10 +9,13 @@
         <item name="colorAccent">@color/colorAccent</item>
     </style>
 
-    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- 固定浅色主题，避免系统深色模式把 WebView 背景和弹窗切成另一套颜色 -->
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">#FDF3E7</item>
         <!-- 状态栏与页面同色，图标用深色，去掉顶部那条灰带 -->
         <item name="android:statusBarColor">#FDF3E7</item>
         <item name="android:windowLightStatusBar">true</item>
@@ -23,5 +26,11 @@
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">@drawable/splash</item>
+        <item name="android:statusBarColor">#FDF3E7</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#FDF3E7</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 </resources>

@@ -4,6 +4,16 @@ import { toast } from 'sonner';
 import { ArrowLeft, HardDrive, Image, MessageSquareText, Trash2 } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { clearLocalCache, getCacheStats, type ICacheStats } from '@/lib/local-cache';
 import { clearMediaCache, MEDIA_LIMITS } from '@/lib/media-cache';
 
@@ -26,22 +36,29 @@ export default function StorageSettingsPage() {
   const navigate = useNavigate();
   const [stats, setStats] = useState<ICacheStats>(EMPTY);
   const [busy, setBusy] = useState(false);
+  const [confirmKind, setConfirmKind] = useState<'chat' | 'feed' | 'all' | null>(null);
 
   const refresh = useCallback(async () => {
     setStats(await getCacheStats());
   }, []);
 
   useEffect(() => {
-    void refresh();
-    const onChange = () => void refresh();
-    window.addEventListener('puppy:cache-updated', onChange);
-    return () => window.removeEventListener('puppy:cache-updated', onChange);
+    let alive = true;
+    const run = () => {
+      if (alive) void refresh();
+    };
+    queueMicrotask(run);
+    window.addEventListener('puppy:cache-updated', run);
+    return () => {
+      alive = false;
+      window.removeEventListener('puppy:cache-updated', run);
+    };
   }, [refresh]);
 
   const clear = async (kind: 'chat' | 'feed' | 'all') => {
     if (busy) return;
     const label = kind === 'chat' ? '聊天图片' : kind === 'feed' ? '动态/状态图片' : '全部本地缓存';
-    if (!window.confirm(`确定清理${label}吗？清理后断网时这些内容需要重新联网加载。`)) return;
+    setConfirmKind(null);
     setBusy(true);
     try {
       if (kind === 'all') {
@@ -110,7 +127,7 @@ export default function StorageSettingsPage() {
             size="sm"
             className="mt-3 w-full rounded-full"
             disabled={busy}
-            onClick={() => void clear('chat')}
+            onClick={() => setConfirmKind('chat')}
           >
             <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
             清理聊天图片
@@ -133,7 +150,7 @@ export default function StorageSettingsPage() {
             size="sm"
             className="mt-3 w-full rounded-full"
             disabled={busy}
-            onClick={() => void clear('feed')}
+            onClick={() => setConfirmKind('feed')}
           >
             <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
             清理动态图片
@@ -151,7 +168,7 @@ export default function StorageSettingsPage() {
           size="sm"
           className="mt-3 w-full rounded-full"
           disabled={busy}
-          onClick={() => void clear('all')}
+          onClick={() => setConfirmKind('all')}
         >
           <Trash2 className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
           清空全部本地缓存
@@ -160,6 +177,37 @@ export default function StorageSettingsPage() {
           清空不会删除服务器数据，也不会退出登录；下次联网会重新缓存。
         </p>
       </section>
+
+      <AlertDialog
+        open={confirmKind !== null}
+        onOpenChange={(next) => {
+          if (!next) setConfirmKind(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              清理{confirmKind === 'chat' ? '聊天图片' : confirmKind === 'feed' ? '动态/状态图片' : '全部本地缓存'}？
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              清理后断网时这些内容需要重新联网加载，服务器上的数据不会受影响。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>保留</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              className="bg-destructive text-white hover:bg-destructive/90"
+              onClick={(event) => {
+                event.preventDefault();
+                if (confirmKind) void clear(confirmKind);
+              }}
+            >
+              {busy ? '清理中…' : '确认清理'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

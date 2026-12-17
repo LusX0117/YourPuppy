@@ -26,7 +26,7 @@ function dateOffset(days: number): string {
 }
 
 async function addItem(ownerId: string, name: string, price: string, expiresAt = dateOffset(3)) {
-  const result = await createItem(ownerId, { name, price, expiresAt });
+  const result = await createItem(ownerId, { name, price, expiresAt, stock: '', perPuppyLimit: '' });
   if (result.ok === false) throw new Error(`上架测试物品失败: ${result.message}`);
   return result.item;
 }
@@ -86,6 +86,51 @@ describe('主人商店', () => {
       expect(screen.getByText('在售')).toBeTruthy();
     });
   });
+
+  it('可以编辑物品名称、价格和有效期', async () => {
+    const owner = await seedOwner();
+    await addItem(owner.id, '摸摸头', '10');
+    setSession(owner.id);
+
+    renderAt('/owner/store');
+
+    fireEvent.click(await screen.findByRole('button', { name: '编辑' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('编辑物品')).toBeTruthy();
+
+    fireEvent.change(within(dialog).getByLabelText('物品名称'), {
+      target: { value: '摸头十分钟' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('需要多少 puppy 币'), {
+      target: { value: '18' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('有效期至'), {
+      target: { value: dateOffset(8) },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存修改' }));
+
+    expect(await screen.findByText('摸头十分钟')).toBeTruthy();
+    expect(screen.getByText('18 币')).toBeTruthy();
+    expect(screen.getByText(new RegExp(`有效期至 ${dateOffset(8)}`))).toBeTruthy();
+  });
+
+  it('删除后物品从货架消失', async () => {
+    const owner = await seedOwner();
+    await addItem(owner.id, '摸摸头', '10');
+    setSession(owner.id);
+
+    renderAt('/owner/store');
+
+    fireEvent.click(await screen.findByRole('button', { name: '删除' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(within(dialog).getByText('删除「摸摸头」？')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('摸摸头')).toBeNull();
+    });
+    expect(await screen.findByText('货架还是空的')).toBeTruthy();
+  });
 });
 
 describe('小狗商店', () => {
@@ -108,10 +153,10 @@ describe('小狗商店', () => {
 
     expect(await screen.findByText('20')).toBeTruthy();
     await waitFor(() => {
-      expect(screen.getByText('我兑换过的')).toBeTruthy();
+      expect(screen.getByText('我的票夹')).toBeTruthy();
     });
     expect(screen.getAllByText('看电影').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('-30 币')).toBeTruthy();
+    expect(screen.getByText('待使用')).toBeTruthy();
   });
 
   it('余额不足时按钮显示余额不足', async () => {
@@ -124,10 +169,7 @@ describe('小狗商店', () => {
     setSession(puppy.id);
     renderAt('/puppy/store');
 
-    fireEvent.click(await screen.findByRole('button', { name: '兑换' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('还差 95 币')).toBeTruthy();
-    const confirm = within(dialog).getByRole('button', { name: '余额不足' });
+    const confirm = await screen.findByRole('button', { name: '余额不足' });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -162,12 +204,15 @@ describe('主人查看兑换记录', () => {
     fireEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: '确认兑换' }),
     );
-    await screen.findByText('-30 币');
+    await screen.findByText('待使用');
     first.unmount();
 
     setSession(owner.id);
     renderAt('/owner/store');
 
-    expect(await screen.findByText('小柴 兑换了「看电影」')).toBeTruthy();
+    expect(await screen.findByText('小狗的票夹')).toBeTruthy();
+    expect(await screen.findByText(/小柴/)).toBeTruthy();
+    expect(screen.getAllByText(/看电影/).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/待使用/).length).toBeGreaterThanOrEqual(1);
   });
 });

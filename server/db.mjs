@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS items (
   expires_at TEXT NOT NULL,
   price INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'active',
+  stock INTEGER,
+  per_puppy_limit INTEGER,
   created_at TEXT NOT NULL
 );
 
@@ -83,8 +85,17 @@ CREATE TABLE IF NOT EXISTS redemptions (
   puppy_id TEXT NOT NULL,
   puppy_nickname TEXT NOT NULL,
   owner_id TEXT NOT NULL,
+  owner_nickname TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  used_at TEXT NOT NULL DEFAULT '',
+  used_by TEXT NOT NULL DEFAULT '',
+  cancelled_at TEXT NOT NULL DEFAULT '',
+  cancelled_by TEXT NOT NULL DEFAULT '',
   redeemed_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_redemptions_owner ON redemptions(owner_id, redeemed_at);
+CREATE INDEX IF NOT EXISTS idx_redemptions_puppy ON redemptions(puppy_id, redeemed_at);
+-- 注意：idx_redemptions_item_puppy 依赖 status 列，老库要先 migrate 加列，放到 migrate() 里建。
 
 CREATE TABLE IF NOT EXISTS conversations (
   id TEXT PRIMARY KEY,
@@ -109,10 +120,12 @@ CREATE TABLE IF NOT EXISTS messages (
   reply_to_text TEXT NOT NULL DEFAULT '',
   reply_to_image INTEGER NOT NULL DEFAULT 0,
   reply_to_thumb TEXT NOT NULL DEFAULT '',
+  client_id TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   deleted INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_conv_cursor ON messages(conversation_id, created_at, id);
 
 CREATE TABLE IF NOT EXISTS posts (
   id TEXT PRIMARY KEY,
@@ -302,6 +315,13 @@ function migrate(db) {
   if (!messageColumns.includes('reply_to_thumb')) {
     db.exec("ALTER TABLE messages ADD COLUMN reply_to_thumb TEXT NOT NULL DEFAULT ''");
   }
+  if (!messageColumns.includes('client_id')) {
+    db.exec("ALTER TABLE messages ADD COLUMN client_id TEXT NOT NULL DEFAULT ''");
+  }
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client ON messages(conversation_id, sender_id, client_id) WHERE client_id <> ''",
+  );
+  db.exec('CREATE INDEX IF NOT EXISTS idx_messages_conv_cursor ON messages(conversation_id, created_at, id)');
   const postColumns = db.prepare('PRAGMA table_info(posts)').all().map((row) => row.name);
   if (!postColumns.includes('image_thumbs')) {
     db.exec("ALTER TABLE posts ADD COLUMN image_thumbs TEXT NOT NULL DEFAULT '[]'");
@@ -320,6 +340,43 @@ function migrate(db) {
   if (!feedbackColumns.includes('package_name')) {
     db.exec("ALTER TABLE feedbacks ADD COLUMN package_name TEXT NOT NULL DEFAULT ''");
   }
+
+  // 2.0.4.a：商店库存 / 每人限兑，兑换票券状态。
+  const itemColumns = db.prepare('PRAGMA table_info(items)').all().map((row) => row.name);
+  if (!itemColumns.includes('stock')) {
+    db.exec('ALTER TABLE items ADD COLUMN stock INTEGER');
+  }
+  if (!itemColumns.includes('per_puppy_limit')) {
+    db.exec('ALTER TABLE items ADD COLUMN per_puppy_limit INTEGER');
+  }
+
+  const redemptionColumns = db.prepare('PRAGMA table_info(redemptions)').all().map((row) => row.name);
+  // 旧记录在升级前就已经完成，没有「待使用」概念，统一迁移为已使用，避免被取消退款。
+  if (!redemptionColumns.includes('status')) {
+    db.exec("ALTER TABLE redemptions ADD COLUMN status TEXT NOT NULL DEFAULT 'used'");
+  }
+  if (!redemptionColumns.includes('used_at')) {
+    db.exec("ALTER TABLE redemptions ADD COLUMN used_at TEXT NOT NULL DEFAULT ''");
+    db.exec("UPDATE redemptions SET used_at = redeemed_at WHERE used_at = ''");
+  }
+  if (!redemptionColumns.includes('used_by')) {
+    db.exec("ALTER TABLE redemptions ADD COLUMN used_by TEXT NOT NULL DEFAULT ''");
+  }
+  if (!redemptionColumns.includes('cancelled_at')) {
+    db.exec("ALTER TABLE redemptions ADD COLUMN cancelled_at TEXT NOT NULL DEFAULT ''");
+  }
+  if (!redemptionColumns.includes('cancelled_by')) {
+    db.exec("ALTER TABLE redemptions ADD COLUMN cancelled_by TEXT NOT NULL DEFAULT ''");
+  }
+  if (!redemptionColumns.includes('owner_nickname')) {
+    db.exec("ALTER TABLE redemptions ADD COLUMN owner_nickname TEXT NOT NULL DEFAULT ''");
+    db.exec(
+      "UPDATE redemptions SET owner_nickname = COALESCE((SELECT nickname FROM users WHERE users.id = redemptions.owner_id), '') WHERE owner_nickname = ''",
+    );
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_redemptions_owner ON redemptions(owner_id, redeemed_at)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_redemptions_puppy ON redemptions(puppy_id, redeemed_at)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_redemptions_item_puppy ON redemptions(item_id, puppy_id, status)');
 }
 
 /** 单事务执行，出错自动回滚 */

@@ -1,8 +1,8 @@
 {
-  "versionCode": 18,
-  "versionName": "2.0.1.b",
+  "versionCode": 21,
+  "versionName": "2.0.4.b",
   "minVersionCode": 16,
-  "notes": "修复聊天键盘遮挡；新增引用回复；优化开源使用说明。",
-  "size": 3685785,
-  "url": "https://github.com/YiDiandianBL/YourPuppy/releases/download/v2.0.1.b/YourPuppy-v2.0.1.b.apk"
+  "notes": "新增票券待使用/已使用/已取消与撕票动画；商店支持库存和每人限兑；网络失败可重试；界面更可爱、更接近原生。",
+  "size": 3894636,
+  "url": "https://github.com/YiDiandianBL/YourPuppy/releases/download/v2.0.4.b/YourPuppy-v2.0.4.b.apk"
 }

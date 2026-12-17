@@ -13,10 +13,6 @@ export interface ILocalSearchResult {
   at?: string;
 }
 
-function textOf(value: unknown) {
-  return typeof value === 'string' ? value : '';
-}
-
 function match(query: string, ...values: string[]) {
   const q = query.trim().toLowerCase();
   if (!q) return false;

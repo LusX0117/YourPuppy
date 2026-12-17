@@ -1,6 +1,6 @@
 import { api, errorMessage } from '@/lib/api';
 
-const APP_VERSION = String(import.meta.env.VITE_APP_VERSION ?? '2.0.1');
+const APP_VERSION = String(import.meta.env.VITE_APP_VERSION ?? '2.0.2');
 const PACKAGE_NAME = String(import.meta.env.VITE_APP_PACKAGE ?? 'com.puppy.app');
 
 export interface IFeedback {

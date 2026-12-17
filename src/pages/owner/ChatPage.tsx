@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { ChevronRight, Info, MessageCircle, Users } from 'lucide-react';
 import PageHeader from '@/components/common/PageHeader';
 import EmptyState from '@/components/common/EmptyState';
+import DismissibleTip from '@/components/common/DismissibleTip';
 import ReadableGlassLayer from '@/components/common/ReadableGlassLayer';
 import ChatView from '@/components/chat/ChatView';
 import { Badge } from '@/components/ui/badge';
@@ -42,13 +43,10 @@ export default function OwnerChatPage() {
     <div className="space-y-4">
       <PageHeader title="聊天" description="团体频道与每只小狗的私聊" />
 
-      <div className="glass flex items-start gap-2 rounded-2xl px-3.5 py-3">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          <span className="font-medium text-foreground">团体频道</span>
-          是你和全部小狗的群聊：你发的消息、每只小狗发的消息，团体里所有人都能看到。想单独说话，就点下面某只小狗进入私聊。
-        </p>
-      </div>
+      <DismissibleTip id="owner-chat-group" icon={<Info className="h-4 w-4" aria-hidden="true" />}>
+        <span className="font-medium text-foreground">团体频道</span>
+        是你和全部小狗的群聊：你发的消息、每只小狗发的消息，团体里所有人都能看到。想单独说话，就点下面某只小狗进入私聊。
+      </DismissibleTip>
 
       {loading ? (
         <p className="text-sm text-muted-foreground">加载中…</p>

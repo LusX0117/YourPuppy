@@ -40,6 +40,7 @@ export default function MediaImage({
 
   useEffect(() => {
     let alive = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 图片地址变化时先清掉上一张图的失败状态
     setFailed(false);
     if (!src || isLocalSource(src)) {
       setResolved(src || null);

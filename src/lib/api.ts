@@ -4,9 +4,11 @@ import {
   emitCacheEvent,
   hasCachedResponse,
   isCacheablePath,
+  peekCachedResponse,
   readCachedResponse,
   writeCachedResponse,
 } from '@/lib/local-cache';
+import { notifyDataChanged } from '@/lib/live';
 import { getApiBase, getClientKey } from '@/lib/server-config';
 
 const TOKEN_KEY = 'puppy-app:token';
@@ -53,6 +55,36 @@ function headers(body?: unknown): Record<string, string> {
 
 let offlineNotified = false;
 let networkDownUntil = 0;
+let preferFreshUntil = 0;
+const backgroundRefreshes = new Map<string, Promise<void>>();
+
+// 写操作后短时间内不要先回旧缓存，否则刚加完币、刚发完消息会闪一下旧值。
+if (typeof window !== 'undefined') {
+  window.addEventListener('puppy:data-changed', () => {
+    preferFreshUntil = Date.now() + 3000;
+  });
+}
+
+/**
+ * CapacitorHttp 在安卓上不一定执行 AbortController，单靠 abort 无法结束等待。
+ * 这里用 Promise.race 做硬超时，保证注册等写操作不会永远卡在“处理中”。
+ */
+function fetchWithTimeout(url: string, init: RequestInit, timeout: number) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new ApiError(0, '连接超时，请检查网络后重试'));
+    }, timeout);
+  });
+  return Promise.race([
+    fetch(url, { ...init, signal: controller.signal }),
+    timeoutPromise,
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
 
 async function cachedFallback<T>(path: string): Promise<T | null> {
   if (!isCacheablePath(path)) return null;
@@ -65,39 +97,84 @@ async function cachedFallback<T>(path: string): Promise<T | null> {
   return cached;
 }
 
+/** 缓存先返回；后台再拉最新，只有内容真的变了才通知页面重绘。 */
+function refreshCacheInBackground(base: string, path: string, timeout: number) {
+  if (isOffline() || Date.now() < networkDownUntil) return;
+  const key = path;
+  if (backgroundRefreshes.has(key)) return;
+  const task = (async () => {
+    try {
+      const response = await fetchWithTimeout(
+        `${base}${path}`,
+        { method: 'GET', headers: headers() },
+        timeout,
+      );
+      if (response.status === 401) {
+        setToken(null);
+        return;
+      }
+      if (!response.ok) return;
+      const data = (await response.json()) as unknown;
+      const changed = await writeCachedResponse(path, data);
+      networkDownUntil = 0;
+      if (offlineNotified) {
+        offlineNotified = false;
+        emitCacheEvent('puppy:online');
+      }
+      if (changed) notifyDataChanged();
+    } catch (error) {
+      console.error('[api] 后台刷新失败', path, error);
+      networkDownUntil = Date.now() + 15000;
+      if (!offlineNotified) {
+        offlineNotified = true;
+        emitCacheEvent('puppy:offline');
+      }
+    }
+  })();
+  backgroundRefreshes.set(key, task);
+  void task.finally(() => backgroundRefreshes.delete(key));
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const base = getApiBase();
   if (!base) throw new ApiError(0, '请先在“服务器设置”里填写服务器地址');
   const cacheable = method === 'GET' && isCacheablePath(path);
+  const timeout = cacheable ? 8000 : 15000;
 
   if (method !== 'GET' && isOffline()) {
     throw new ApiError(0, '离线状态只能查看，联网后再操作');
   }
 
-  // 明确断网时直接读缓存，避免启动时白等 8 秒。
+  // 所有可缓存 GET 默认先把本地内容交给页面，再在后台换成最新数据。
+  // 刚写完数据的 3 秒内改走网络优先，保证余额、会话排序等不会先闪旧值。
+  if (cacheable && (isOffline() || Date.now() >= preferFreshUntil)) {
+    const memory = peekCachedResponse<T>(path);
+    if (memory !== null) {
+      refreshCacheInBackground(base, path, timeout);
+      return memory;
+    }
+    const cached = await readCachedResponse<T>(path);
+    if (cached !== null) {
+      refreshCacheInBackground(base, path, timeout);
+      return cached;
+    }
+  }
+
   if (cacheable && isOffline()) {
-    const cached = await cachedFallback<T>(path);
-    if (cached !== null) return cached;
     throw new ApiError(0, '当前没有网络，这部分内容还没有缓存');
   }
 
-  // 刚失败过的 15 秒内先读缓存，避免 6 秒轮询反复卡在不可达的网络上。
-  if (cacheable && Date.now() < networkDownUntil) {
-    const cached = await cachedFallback<T>(path);
-    if (cached !== null) return cached;
-  }
-
-  const controller = new AbortController();
-  const timeout = cacheable ? 8000 : 15000;
-  const timer = setTimeout(() => controller.abort(), timeout);
   let response: Response;
   try {
-    response = await fetch(`${base}${path}`, {
-      method,
-      headers: headers(body),
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller.signal,
-    });
+    response = await fetchWithTimeout(
+      `${base}${path}`,
+      {
+        method,
+        headers: headers(body),
+        body: body === undefined ? undefined : JSON.stringify(body),
+      },
+      timeout,
+    );
   } catch (error) {
     console.error('[api] 请求失败', method, path, error);
     networkDownUntil = Date.now() + 15000;
@@ -105,13 +182,13 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       const cached = await cachedFallback<T>(path);
       if (cached !== null) return cached;
     }
+    if (error instanceof ApiError) throw error;
     throw new ApiError(0, '连不上服务器，请检查手机网络后重试');
-  } finally {
-    clearTimeout(timer);
   }
 
   if (!response.ok) {
-    let message = '网络不太顺，稍后再试';    try {
+    let message = '网络不太顺，稍后再试';
+    try {
       const data = (await response.json()) as { message?: string };
       if (data.message) message = data.message;
     } catch {
@@ -139,19 +216,18 @@ async function requestBlob(path: string): Promise<Blob> {
   if (isOffline()) throw new ApiError(0, '当前没有网络');
   const base = getApiBase();
   if (!base) throw new ApiError(0, '请先在“服务器设置”里填写服务器地址');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
   let response: Response;
   try {
-    response = await fetch(`${base}${path}`, {
-      method: 'GET',
-      headers: headers(),
-      signal: controller.signal,
-    });
+    response = await fetchWithTimeout(
+      `${base}${path}`,
+      {
+        method: 'GET',
+        headers: headers(),
+      },
+      20000,
+    );
   } catch {
     throw new ApiError(0, '图片加载失败');
-  } finally {
-    clearTimeout(timer);
   }
   if (!response.ok) {
     if (response.status === 401) setToken(null);
@@ -185,4 +261,32 @@ export const api = {
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   return '网络不太顺，稍后再试';
+}
+
+/** 让用户点“重试”时真正探测一次服务器，而不是只等下一次心跳。 */
+export async function probeServer(): Promise<boolean> {
+  const base = getApiBase();
+  if (!base) return false;
+  try {
+    const response = await fetchWithTimeout(
+      `${base}/api/health`,
+      { method: 'GET', headers: { ...(getClientKey() ? { 'X-Puppy-Client': getClientKey() } : {}) } },
+      6000,
+    );
+    if (!response.ok) throw new ApiError(response.status, '服务器暂时没有响应');
+    networkDownUntil = 0;
+    if (offlineNotified) {
+      offlineNotified = false;
+      emitCacheEvent('puppy:online');
+    }
+    notifyDataChanged();
+    return true;
+  } catch {
+    networkDownUntil = Date.now() + 15000;
+    if (!offlineNotified) {
+      offlineNotified = true;
+      emitCacheEvent('puppy:offline');
+    }
+    return false;
+  }
 }
