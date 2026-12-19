@@ -140,14 +140,27 @@ export default function ChatView({
   const [replyTo, setReplyTo] = useState<IMessage | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const [viewportTop, setViewportTop] = useState(0);
   const { online } = useNetworkStatus();
-  const bottomRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const longPressTimer = useRef<number | null>(null);
   const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
   const suppressClick = useRef(false);
   const nearBottom = useRef(true);
+
+  // 只滚动消息列表本身。scrollIntoView 会连外层 document 一起滚，
+  // iOS 键盘弹出时表现为整页被顶到底部，输入框和聊天记录都看不到。
+  const scrollToBottom = useCallback((smooth = false) => {
+    const element = scrollRef.current;
+    if (!element) return;
+    nearBottom.current = true;
+    if (smooth && typeof element.scrollTo === 'function') {
+      element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' });
+    } else {
+      element.scrollTop = element.scrollHeight;
+    }
+  }, []);
 
   const refreshOutbox = useCallback(async () => {
     const rows = await listOutboxForConversation(conversation.id, currentUser.id);
@@ -174,18 +187,22 @@ export default function ChatView({
     const viewport = window.visualViewport;
     const update = () => {
       setViewportHeight(Math.round(viewport?.height ?? window.innerHeight));
+      // iOS 键盘弹出后 visualViewport 会相对布局视口上移，浮层要跟着移动。
+      setViewportTop(Math.round(viewport?.offsetTop ?? 0));
       if (document.activeElement === textareaRef.current) {
-        window.requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ block: 'end' }));
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => scrollToBottom()));
       }
     };
     update();
     window.addEventListener('resize', update);
     viewport?.addEventListener('resize', update);
+    viewport?.addEventListener('scroll', update);
     return () => {
       window.removeEventListener('resize', update);
       viewport?.removeEventListener('resize', update);
+      viewport?.removeEventListener('scroll', update);
     };
-  }, []);
+  }, [scrollToBottom]);
 
   useEffect(() => {
     if (!replyTo) return;
@@ -257,9 +274,9 @@ export default function ChatView({
   useEffect(() => {
     if (loading || displayMessages.length === 0) return;
     if (nearBottom.current) {
-      window.requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ block: 'end' }));
+      window.requestAnimationFrame(() => scrollToBottom());
     }
-  }, [displayMessages.length, loading]);
+  }, [displayMessages.length, loading, scrollToBottom]);
 
   const handleScroll = () => {
     const element = scrollRef.current;
@@ -432,8 +449,11 @@ export default function ChatView({
 
   return createPortal(
     <div
-      className="fixed inset-x-0 top-0 z-50 flex min-h-0 flex-col bg-[#fdf4e8]"
-      style={{ height: viewportHeight ? `${viewportHeight}px` : '100dvh' }}
+      className="fixed inset-x-0 z-50 flex min-h-0 flex-col bg-[#fdf4e8]"
+      style={{
+        top: viewportTop,
+        height: viewportHeight ? `${viewportHeight}px` : '100dvh',
+      }}
     >
       <header
         data-glass-host=""
@@ -688,7 +708,6 @@ export default function ChatView({
             })}
           </>
         )}
-        <div ref={bottomRef} />
       </div>
 
       {blockedByMe || blockedMe ? null : (
@@ -759,6 +778,7 @@ export default function ChatView({
               ref={textareaRef}
               value={text}
               onChange={(event) => setText(event.target.value)}
+              onFocus={() => window.requestAnimationFrame(() => scrollToBottom())}
               placeholder={
                 replyTo
                   ? `回复 ${replyTo.senderNickname}…`
