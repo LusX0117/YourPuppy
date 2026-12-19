@@ -19,7 +19,9 @@
     "build:android:yourpuppy": "node scripts/build-android.mjs yourpuppy",
     "ios:sync": "node scripts/build-ios.mjs sync",
     "ios:simulator": "node scripts/build-ios.mjs simulator",
-    "ios:archive": "node scripts/build-ios.mjs archive"
+    "ios:archive": "node scripts/build-ios.mjs archive",
+    "ios:ipa": "node scripts/release-ios.mjs --local",
+    "ios:release": "node scripts/release-ios.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",

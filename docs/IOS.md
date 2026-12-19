@@ -43,6 +43,23 @@ xcodebuild -exportArchive -archivePath release/YourPuppy-v2.0.4.b.xcarchive \
 
 未设置 `DEVELOPMENT_TEAM` 时脚本会以 `CODE_SIGNING_ALLOWED=NO` 归档，仅用于检查编译，不能安装到真机。
 
+## 自动打包与发布
+
+```bash
+npm run ios:ipa       # 只生成自签 IPA：release/YourPuppy-v2.0.4.b.ipa
+npm run ios:release   # 生成 IPA 并上传到 GitHub Release（v2.0.4.b）
+```
+
+脚本 `scripts/release-ios.mjs` 会依次完成：构建前端 → 同步 Xcode 工程 → 用团队签名 Archive → 导出 development IPA → 计算 SHA-256 → 创建或复用 GitHub Release → 上传同名资产（重复执行会覆盖旧资产）。
+
+签名团队默认 `RNT23D7T97`，导出配置在 `scripts/exportOptions-iphone-development.plist`，GitHub 仓库默认 `LusX0117/YourPuppy`，都可用环境变量覆盖：
+
+```bash
+DEVELOPMENT_TEAM=你的TeamID PUPPY_GITHUB_OWNER=你的账号 PUPPY_GITHUB_REPO=仓库名 npm run ios:release
+```
+
+上传使用本机 `git credential` 里的 GitHub token，不会打印出来。免费开发者证书签的 IPA 只能装到该团队已注册的设备上，且 7 天有效。
+
 ## 品牌与版本
 
 `scripts/patch-ios-project.mjs` 负责把下面的值写进 Xcode 工程，重复执行不会重复添加：

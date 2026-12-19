@@ -321,6 +321,8 @@ DEVELOPMENT_TEAM=你的TeamID npm run ios:archive   # 打签名归档包
 
 日常调试也可以 `npx cap open ios` 打开 Xcode，选模拟器或自己的 iPhone 运行。包名 `com.yourpuppy.app`、版本 `2.0.4.b`、相册权限和自托管 HTTP 放行都由 `scripts/patch-ios-project.mjs` 写进原生工程。
 
+一条命令打包并发布自签 IPA：`npm run ios:ipa` 只在本地生成，`npm run ios:release` 会上传到 GitHub Release。详见 `docs/IOS.md`。
+
 iOS 版和安卓版有两处行为差异：没有安卓的前台常驻通知服务，消息仍走页面轮询；没有 APK 安装器，更新走 App Store 或 TestFlight。详细说明见 `docs/IOS.md`。
 
 ## 目录
