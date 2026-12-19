@@ -5,7 +5,7 @@
 //
 // 环境变量：
 //   DEVELOPMENT_TEAM      签名团队，默认 RNT23D7T97
-//   PUPPY_VERSION_NAME    版本号，默认 2.0.4.b
+//   PUPPY_VERSION_NAME    版本号，默认 2.0.4.c
 //   PUPPY_TAG             Release tag，默认 v<version>
 //   PUPPY_GITHUB_OWNER    Release 仓库 owner，默认 LusX0117
 //   PUPPY_GITHUB_REPO     Release 仓库名，默认 YourPuppy
@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 const root = process.cwd();
 const localOnly = process.argv.includes('--local');
 const team = process.env.DEVELOPMENT_TEAM || 'RNT23D7T97';
-const versionName = process.env.PUPPY_VERSION_NAME || '2.0.4.b';
+const versionName = process.env.PUPPY_VERSION_NAME || '2.0.4.c';
 const tag = process.env.PUPPY_TAG || `v${versionName}`;
 const owner = process.env.PUPPY_GITHUB_OWNER || 'LusX0117';
 const repo = process.env.PUPPY_GITHUB_REPO || 'YourPuppy';

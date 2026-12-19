@@ -7,7 +7,7 @@
 // 3) 打归档包（有开发者账号时设置 DEVELOPMENT_TEAM 等环境变量）：
 //    DEVELOPMENT_TEAM=XXXXXXXXXX node scripts/build-ios.mjs archive
 //
-// 可选：PUPPY_VERSION_CODE=21 PUPPY_VERSION_NAME=2.0.4.b PUPPY_API_BASE=... PUPPY_CLIENT_KEY=...
+// 可选：PUPPY_VERSION_CODE=21 PUPPY_VERSION_NAME=2.0.4.c PUPPY_API_BASE=... PUPPY_CLIENT_KEY=...
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,8 +16,8 @@ const root = process.cwd();
 const mode = ['sync', 'simulator', 'archive'].includes(process.argv[2]) ? process.argv[2] : 'sync';
 const flavor = process.env.PUPPY_FLAVOR === 'official' ? 'official' : 'yourpuppy';
 const isOpen = flavor === 'yourpuppy';
-const versionName = process.env.PUPPY_VERSION_NAME ?? (isOpen ? '2.0.4.b' : '2.0.4.a');
-const versionCode = process.env.PUPPY_VERSION_CODE ?? '21';
+const versionName = process.env.PUPPY_VERSION_NAME ?? (isOpen ? '2.0.4.c' : '2.0.4.a');
+const versionCode = process.env.PUPPY_VERSION_CODE ?? '22';
 const bundleId = isOpen ? 'com.yourpuppy.app' : 'com.puppy.app';
 const displayName = isOpen ? 'YourPuppy' : 'Puppy';
 

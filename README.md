@@ -319,7 +319,7 @@ npm run ios:simulator     # 直接打模拟器包（不需要开发者账号）
 DEVELOPMENT_TEAM=你的TeamID npm run ios:archive   # 打签名归档包
 ```
 
-日常调试也可以 `npx cap open ios` 打开 Xcode，选模拟器或自己的 iPhone 运行。包名 `com.yourpuppy.app`、版本 `2.0.4.b`、相册权限和自托管 HTTP 放行都由 `scripts/patch-ios-project.mjs` 写进原生工程。
+日常调试也可以 `npx cap open ios` 打开 Xcode，选模拟器或自己的 iPhone 运行。包名 `com.yourpuppy.app`、版本 `2.0.4.c`、相册权限和自托管 HTTP 放行都由 `scripts/patch-ios-project.mjs` 写进原生工程。
 
 一条命令打包并发布自签 IPA：`npm run ios:ipa` 只在本地生成，`npm run ios:release` 会上传到 GitHub Release。详见 `docs/IOS.md`。
 

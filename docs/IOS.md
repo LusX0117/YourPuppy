@@ -34,10 +34,10 @@ npm run ios:simulator  # 生成 ios/App/build/Build/Products/Debug-iphonesimulat
 DEVELOPMENT_TEAM=你的TeamID npm run ios:archive
 ```
 
-产物是 `release/YourPuppy-v2.0.4.b.xcarchive`。在 Xcode Organizer 里选择 *Distribute App* 可以导出 Development / Ad Hoc / App Store 包；命令行导出可以用：
+产物是 `release/YourPuppy-v2.0.4.c.xcarchive`。在 Xcode Organizer 里选择 *Distribute App* 可以导出 Development / Ad Hoc / App Store 包；命令行导出可以用：
 
 ```bash
-xcodebuild -exportArchive -archivePath release/YourPuppy-v2.0.4.b.xcarchive \
+xcodebuild -exportArchive -archivePath release/YourPuppy-v2.0.4.c.xcarchive \
   -exportOptionsPlist exportOptions.plist -exportPath release/export
 ```
 
@@ -46,8 +46,8 @@ xcodebuild -exportArchive -archivePath release/YourPuppy-v2.0.4.b.xcarchive \
 ## 自动打包与发布
 
 ```bash
-npm run ios:ipa       # 只生成自签 IPA：release/YourPuppy-v2.0.4.b.ipa
-npm run ios:release   # 生成 IPA 并上传到 GitHub Release（v2.0.4.b）
+npm run ios:ipa       # 只生成自签 IPA：release/YourPuppy-v2.0.4.c.ipa
+npm run ios:release   # 生成 IPA 并上传到 GitHub Release（v2.0.4.c）
 ```
 
 脚本 `scripts/release-ios.mjs` 会依次完成：构建前端 → 同步 Xcode 工程 → 用团队签名 Archive → 导出 development IPA → 计算 SHA-256 → 创建或复用 GitHub Release → 上传同名资产（重复执行会覆盖旧资产）。
@@ -68,7 +68,7 @@ DEVELOPMENT_TEAM=你的TeamID PUPPY_GITHUB_OWNER=你的账号 PUPPY_GITHUB_REPO=
 | --- | --- | --- |
 | Bundle ID | `com.yourpuppy.app` | `com.puppy.app` |
 | 显示名 | YourPuppy | Puppy |
-| 版本 | `2.0.4.b` | `2.0.4.a` |
+| 版本 | `2.0.4.c` | `2.0.4.a` |
 | Build | 21 | 21 |
 
 需要覆盖时用环境变量：

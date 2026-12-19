@@ -17,8 +17,8 @@ const flavor = arg('flavor', process.env.PUPPY_FLAVOR === 'official' ? 'official
 const isOpen = flavor === 'yourpuppy';
 const bundleId = arg('bundle-id', isOpen ? 'com.yourpuppy.app' : 'com.puppy.app');
 const displayName = arg('display-name', isOpen ? 'YourPuppy' : 'Puppy');
-const versionName = arg('version-name', process.env.PUPPY_VERSION_NAME || (isOpen ? '2.0.4.b' : '2.0.4.a'));
-const versionCode = arg('version-code', process.env.PUPPY_VERSION_CODE || '21');
+const versionName = arg('version-name', process.env.PUPPY_VERSION_NAME || (isOpen ? '2.0.4.c' : '2.0.4.a'));
+const versionCode = arg('version-code', process.env.PUPPY_VERSION_CODE || '22');
 
 const pbxPath = path.join(root, 'ios/App/App.xcodeproj/project.pbxproj');
 const plistPath = path.join(root, 'ios/App/App/Info.plist');
