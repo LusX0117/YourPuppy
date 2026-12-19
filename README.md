@@ -308,12 +308,28 @@ node scripts/build-android.mjs yourpuppy
 
 产物是 `release/YourPuppy-v2.0.1.b.apk`。构建脚本会先构建前端，再同步 Capacitor 工程，最后调用 Gradle。
 
+## 自己构建 iOS App
+
+要求 macOS、Xcode 和 Node.js 24+（Capacitor 9 CLI 的要求）。不需要 CocoaPods，依赖走 Swift Package Manager。
+
+```bash
+npm install
+npm run ios:sync          # 构建前端 + 同步到 ios/App/App.xcodeproj
+npm run ios:simulator     # 直接打模拟器包（不需要开发者账号）
+DEVELOPMENT_TEAM=你的TeamID npm run ios:archive   # 打签名归档包
+```
+
+日常调试也可以 `npx cap open ios` 打开 Xcode，选模拟器或自己的 iPhone 运行。包名 `com.yourpuppy.app`、版本 `2.0.4.b`、相册权限和自托管 HTTP 放行都由 `scripts/patch-ios-project.mjs` 写进原生工程。
+
+iOS 版和安卓版有两处行为差异：没有安卓的前台常驻通知服务，消息仍走页面轮询；没有 APK 安装器，更新走 App Store 或 TestFlight。详细说明见 `docs/IOS.md`。
+
 ## 目录
 
 ```
 src/                 React 前端
 server/              Node.js API、SQLite、图片存储
 android/             Capacitor Android 工程
+ios/                 Capacitor iOS Xcode 工程
 public/admin.html    管理后台（单文件）
 Dockerfile           Node 运行镜像
 docker-compose.yml   App + Caddy
@@ -325,7 +341,7 @@ docs/screenshots/    界面截图
 ## 安全说明
 
 - 没有端到端加密。服务器管理员能读到聊天和图片，请只部署在自己信任的机器上。
-- 发布版 APK 允许 `http://`，但会显示风险提示；公网使用请配 HTTPS。
+- 发布版 APK 允许 `http://`，但会显示风险提示；公网使用请配 HTTPS。iOS 版为支持自托管地址，在 Info.plist 里放了 ATS 全局明文例外，上架时需要说明「连接用户自行配置的服务器」。
 - `CLIENT_KEY` 只能挡住不会伪造请求头的普通浏览器，不能当作鉴权。
 - `ADMIN_PASSWORD` 必须改成长随机密码。
 - 备份文件包含数据库和图片，请按敏感数据保管。

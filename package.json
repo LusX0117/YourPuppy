@@ -16,13 +16,18 @@
     "smoke": "node server/smoke.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
     "build:android:official": "node scripts/build-android.mjs official",
-    "build:android:yourpuppy": "node scripts/build-android.mjs yourpuppy"
+    "build:android:yourpuppy": "node scripts/build-android.mjs yourpuppy",
+    "ios:sync": "node scripts/build-ios.mjs sync",
+    "ios:simulator": "node scripts/build-ios.mjs simulator",
+    "ios:archive": "node scripts/build-ios.mjs archive"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
-    "@capacitor/cli": "^8.7.1",
+    "@capacitor/browser": "^9.0.2",
+    "@capacitor/cli": "^9.2.0",
     "@capacitor/core": "^9.2.0",
     "@capacitor/haptics": "^9.0.0",
+    "@capacitor/ios": "^9.2.0",
     "@capacitor/network": "^9.0.2",
     "@capacitor/status-bar": "^9.0.2",
     "@formkit/auto-animate": "^0.9.0",

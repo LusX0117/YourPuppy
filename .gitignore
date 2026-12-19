@@ -43,6 +43,7 @@ ui-test-*.png
 crop-*.png
 ui.xml
 window.xml
+.workbuddy/
 
 # Logs
 npm-debug.log*

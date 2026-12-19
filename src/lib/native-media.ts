@@ -41,7 +41,7 @@ function fileNameFor(index: number, dataUrl: string): string {
   return `puppy-${stamp}-${index + 1}.${ext}`;
 }
 
-/** 安卓写入系统相册；浏览器退化为下载。支持 data URL 和需要鉴权的 /api/media 地址。 */
+/** 安卓/iOS 写入系统相册；浏览器退化为下载。支持 data URL 和需要鉴权的 /api/media 地址。 */
 export async function saveImageToDevice(source: string, index = 0): Promise<{ ok: boolean; message?: string }> {
   let dataUrl: string;
   try {

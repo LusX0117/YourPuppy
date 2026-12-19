@@ -30,8 +30,13 @@ interface IPuppyPush {
 
 export const PuppyPush = registerPlugin<IPuppyPush>('PuppyPush');
 
+/**
+ * 安卓前台服务 + APK 安装器专用。
+ * iOS 没有常驻前台服务，也不允许安装 APK：消息继续走页面轮询，更新走 App Store / TestFlight，
+ * 所以这些能力在 iOS 上一律关闭，避免误触发安卓专属的原生调用。
+ */
 export const isNativePushAvailable = () =>
-  Capacitor.isNativePlatform() && Boolean(getApiBase());
+  Capacitor.getPlatform() === 'android' && Boolean(getApiBase());
 
 /** 登录态变化时调用：有用户就保持连接，退出就断开。 */
 export async function syncNativePush(hasUser: boolean) {

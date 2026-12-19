@@ -13,6 +13,8 @@ const config: CapacitorConfig = {
     // 内嵌页面走 http://localhost，避免 https 页面请求 http 接口被 WebView 当成混合内容拦掉
     androidScheme: 'http',
     cleartext: true,
+    // iOS 用自定义 scheme，明文自托管地址的放行在 ios/App/App/Info.plist 的 ATS 里配置
+    iosScheme: 'capacitor',
   },
   android: {
     allowMixedContent: true,
