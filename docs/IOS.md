@@ -60,6 +60,16 @@ DEVELOPMENT_TEAM=你的TeamID PUPPY_GITHUB_OWNER=你的账号 PUPPY_GITHUB_REPO=
 
 上传使用本机 `git credential` 里的 GitHub token，不会打印出来。免费开发者证书签的 IPA 只能装到该团队已注册的设备上，且 7 天有效。
 
+## SideStore 源
+
+仓库里的 `sidestore/source.json` 是一个 SideStore 源，添加地址：
+
+```
+https://raw.githubusercontent.com/LusX0117/YourPuppy/main/sidestore/source.json
+```
+
+在 SideStore 里选 **Sources → Add Source**，粘贴上面的地址即可看到 YourPuppy 并安装。源指向 GitHub Release 里的自签 IPA；每次发新版，更新 `source.json` 的版本、日期、大小和下载地址即可。
+
 ## 品牌与版本
 
 `scripts/patch-ios-project.mjs` 负责把下面的值写进 Xcode 工程，重复执行不会重复添加：

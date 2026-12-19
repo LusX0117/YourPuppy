@@ -1,0 +1,39 @@
+{
+  "name": "YourPuppy",
+  "identifier": "com.yourpuppy.source",
+  "sourceURL": "https://raw.githubusercontent.com/LusX0117/YourPuppy/main/sidestore/source.json",
+  "website": "https://github.com/LusX0117/YourPuppy",
+  "description": "YourPuppy 自托管陪伴 App 的 iOS 自签版本。",
+  "apps": [
+    {
+      "name": "YourPuppy",
+      "bundleIdentifier": "com.yourpuppy.app",
+      "developerName": "LusX",
+      "subtitle": "自托管的陪伴小狗 App",
+      "version": "2.0.4.c",
+      "versionDate": "2026-12-19T06:50:57Z",
+      "versionDescription": "修复 iOS 键盘弹出时聊天页跳到底部的问题，去掉键盘上方的输入辅助条，并补齐全屏适配与液态玻璃效果。",
+      "downloadURL": "https://github.com/LusX0117/YourPuppy/releases/download/v2.0.4.c/YourPuppy-v2.0.4.c.ipa",
+      "iconURL": "https://raw.githubusercontent.com/LusX0117/YourPuppy/main/resources/icon-1024.png",
+      "tintColor": "#E78B3C",
+      "size": 1534803,
+      "localizedDescription": "主人和小狗双角色陪伴 App：聊天、动态、金币、商店、票券与账号管理都可自托管。\n\niOS 版与安卓共用同一套界面，支持相册保存、侧滑返回、外链用系统浏览器打开、全屏安全区适配和液态玻璃效果。\n\n这是用个人开发者团队自签的开发版，有效期 7 天；连接自己的服务器后即可使用。",
+      "screenshotURLs": [
+        "https://raw.githubusercontent.com/LusX0117/YourPuppy/main/docs/screenshots/owner-home.png",
+        "https://raw.githubusercontent.com/LusX0117/YourPuppy/main/docs/screenshots/chat-quote.png",
+        "https://raw.githubusercontent.com/LusX0117/YourPuppy/main/docs/screenshots/store.png",
+        "https://raw.githubusercontent.com/LusX0117/YourPuppy/main/docs/screenshots/ticket-wallet.png"
+      ],
+      "versions": [
+        {
+          "version": "2.0.4.c",
+          "date": "2026-12-19T06:50:57Z",
+          "downloadURL": "https://github.com/LusX0117/YourPuppy/releases/download/v2.0.4.c/YourPuppy-v2.0.4.c.ipa",
+          "size": 1534803,
+          "minOSVersion": "16.0",
+          "localizedDescription": "修复键盘弹出时聊天页跳动与键盘辅助条；2.0.4.b 为首个 iOS 移植版。"
+        }
+      ]
+    }
+  ]
+}

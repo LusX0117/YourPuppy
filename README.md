@@ -323,6 +323,8 @@ DEVELOPMENT_TEAM=你的TeamID npm run ios:archive   # 打签名归档包
 
 一条命令打包并发布自签 IPA：`npm run ios:ipa` 只在本地生成，`npm run ios:release` 会上传到 GitHub Release。详见 `docs/IOS.md`。
 
+SideStore 源地址：`https://raw.githubusercontent.com/LusX0117/YourPuppy/main/sidestore/source.json`
+
 iOS 版和安卓版有两处行为差异：没有安卓的前台常驻通知服务，消息仍走页面轮询；没有 APK 安装器，更新走 App Store 或 TestFlight。详细说明见 `docs/IOS.md`。
 
 ## 目录
