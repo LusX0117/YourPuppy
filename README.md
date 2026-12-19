@@ -1,12 +1,12 @@
-# YourPuppy
+# YourPuppy iOS（二次开发）
 
-一个只给 Android 用的陪伴类小 App。主人和小狗两个角色，可以绑定、聊天、发动态、看状态、用金币兑换商店里的奖励；另外带一个网页管理后台。
+这是基于 [YiDiandianBL/YourPuppy](https://github.com/YiDiandianBL/YourPuppy) 二次开发的 **iOS 端**。原项目是 Android App，本仓库保留它的 React + Capacitor 前端和 Node.js + SQLite 服务端，新增了 Capacitor iOS 工程、原生插件、自签 IPA 发布流程与 SideStore 源。
 
-前端是 React + Capacitor，后端是 Node.js + SQLite，图片存在服务器本地目录。项目以 AGPL-3.0 开源，可以自己部署。
+和其它端一样，主人和小狗两个角色可以绑定、聊天、发动态、看状态、用金币兑换商店里的奖励；另外带一个网页管理后台。项目以 AGPL-3.0 开源，可以自己部署。
 
-[下载 APK](https://github.com/YiDiandianBL/YourPuppy/raw/main/YourPuppy.apk) · [最新版本](https://github.com/YiDiandianBL/YourPuppy/releases) · [部署文档](docs/DEPLOY.md)
+[SideStore 源](https://raw.githubusercontent.com/LusX0117/YourPuppy/main/sidestore/source.json) · [下载 IPA](https://github.com/LusX0117/YourPuppy/releases/download/v2.0.4.c/YourPuppy-v2.0.4.c.ipa) · [上游 APK](https://github.com/YiDiandianBL/YourPuppy/raw/main/YourPuppy.apk) · [部署文档](docs/DEPLOY.md) · [iOS 构建说明](docs/IOS.md)
 
-> 仓库里没有预置任何可用服务器。APK 第一次打开会让你填自己的服务器地址，账号、聊天和图片都只存在那台服务器上。
+> 本仓库是 iOS 二次开发分支，和上游 Android 版共用服务端，但 iOS 包单独发布。仓库里没有预置任何可用服务器，App 第一次打开会让你填自己的服务器地址，账号、聊天和图片都只存在那台服务器上。
 
 ## 界面
 
@@ -54,9 +54,9 @@
 - 离线可看：打开过的会话、文字、评论、看过的图片，以及首页、成员、金币、商店、我的页面上次内容
 - 断网只读：加币、兑换、改资料、举报、拉黑会禁用；已读状态先记在本地，联网后同步；网络失败有横幅可重试
 - 图片需要登录后带 token 拉取，不提供公开图片 URL
-- Android 端从 GitHub 检查更新（只在发布版 APK 内生效）
+- Android 端从 GitHub 检查更新（只在发布版 APK 内生效）；iOS 端通过 SideStore 源更新，或到期后重新签名安装
 
-没有网页用户端。除了管理后台，用户只能从 Android App 进入。
+没有网页用户端。除了管理后台，用户只能从 Android / iOS App 进入。
 
 ## 自己部署
 

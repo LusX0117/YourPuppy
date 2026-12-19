@@ -1,6 +1,6 @@
 # iOS 版构建说明
 
-这个目录里的 `ios/` 是 Capacitor 9 生成的原生 Xcode 工程，与 Android 共用 `src/` 的全部界面代码。
+本仓库是基于 [YiDiandianBL/YourPuppy](https://github.com/YiDiandianBL/YourPuppy) 的 iOS 二次开发分支。`ios/` 是 Capacitor 9 生成的原生 Xcode 工程，与上游 Android 共用 `src/` 的全部界面代码，另加 iOS 原生插件、自签 IPA 发布和 SideStore 源。
 
 ## 环境
 
